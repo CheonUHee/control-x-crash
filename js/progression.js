@@ -46,3 +46,15 @@ export function upgradeCostForLevel(currentLevel) {
   const level = clampUpgradeLevel(currentLevel);
   return level >= 4 ? null : CONFIG.upgradeCosts[level];
 }
+
+export function purchaseUpgrade(save, track) {
+  const key = track === 'hp' ? 'hpLevel' : track === 'hold' ? 'holdLevel' : null;
+  if (!key) return { purchased: false, reason: 'invalid' };
+  const level = clampUpgradeLevel(save[key]);
+  const cost = upgradeCostForLevel(level);
+  if (cost === null) return { purchased: false, reason: 'max' };
+  if ((Number(save.gold) || 0) < cost) return { purchased: false, reason: 'insufficient' };
+  save.gold -= cost;
+  save[key] = level + 1;
+  return { purchased: true, cost };
+}

@@ -7,6 +7,7 @@ import {
   maxHpForLevel,
   holdSecondsForLevel,
   displayTenths,
+  purchaseUpgrade,
 } from '../js/progression.js';
 import { Player, isCuttable, resolveContact, canTakeDamage } from '../js/player.js';
 
@@ -87,4 +88,13 @@ test('player damage starts invulnerability and cannot exceed max healing', () =>
   assert.equal(player.takeDamage(50), false);
   player.heal(200);
   assert.equal(player.hp, 100);
+});
+
+test('upgrade purchase spends exact cost and rejects insufficient or maxed tracks', () => {
+  const save = { gold: 100, hpLevel: 0, holdLevel: 4 };
+  assert.deepEqual(purchaseUpgrade(save, 'hp'), { purchased: true, cost: 100 });
+  assert.equal(save.gold, 0);
+  assert.equal(save.hpLevel, 1);
+  assert.deepEqual(purchaseUpgrade(save, 'hp'), { purchased: false, reason: 'insufficient' });
+  assert.deepEqual(purchaseUpgrade(save, 'hold'), { purchased: false, reason: 'max' });
 });
