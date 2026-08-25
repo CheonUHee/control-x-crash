@@ -1,0 +1,480 @@
+import { CONFIG } from './config.js';
+import {
+  destroyScore,
+  difficultyForScore,
+  displayTenths,
+  goldForScore,
+  holdSecondsForLevel,
+} from './progression.js';
+import { PatternDirector } from './patterns.js';
+import { Player, isCuttable, resolveContact } from './player.js';
+import { HealPickup, Obstacle, Projectile, rectsOverlap } from './entities.js';
+
+const INTRO_FIRST = Object.freeze([
+  { at: 2.0, prompt: '↑  점프', spawn: { level: 1, placement: 'ground', width: 70, height: 86 } },
+  { at: 5.2, prompt: '↓  슬라이딩', spawn: { level: 1, placement: 'overhead', width: 130, height: 72 } },
+  { at: 8.2, prompt: 'SPACE  잘라내기', spawn: { level: 2, placement: 'ground', width: 74, height: 96 } },
+  { at: 11.4, prompt: 'SPACE  방출', spawn: { level: 1, placement: 'ground', width: 74, height: 88 } },
+  { at: 15.2, prompt: '타이머가 0이면 자동 방출', spawn: { level: 2, placement: 'ground', width: 78, height: 98 } },
+]);
+
+const INTRO_REPEAT = Object.freeze([
+  { at: 1.2, spawn: { level: 1, placement: 'ground', width: 68, height: 84 } },
+  { at: 3.8, spawn: { level: 1, placement: 'overhead', width: 120, height: 72 } },
+  { at: 6.5, spawn: { level: 2, placement: 'ground', width: 74, height: 94 } },
+]);
+
+export class Game {
+  constructor({ canvas, save, onEvent = () => {}, autoLoop = true }) {
+    this.canvas = canvas;
+    this.context = canvas.getContext('2d');
+    this.canvas.width = CONFIG.width;
+    this.canvas.height = CONFIG.height;
+    this.save = save;
+    this.onEvent = onEvent;
+    this.autoLoop = autoLoop;
+    this.patternDirector = new PatternDirector({ save });
+    this.player = new Player({ hpLevel: save.hpLevel });
+    this.state = 'title';
+    this.obstacles = [];
+    this.projectiles = [];
+    this.heals = [];
+    this.particles = [];
+    this.score = 0;
+    this.rafId = null;
+    this.lastTimestamp = null;
+    this.elapsed = 0;
+    this.screenShake = 0;
+    this.resumeRemaining = 0;
+    this.stateBeforePause = 'running';
+    this.loop = this.loop.bind(this);
+  }
+
+  get difficulty() { return difficultyForScore(this.score); }
+  get speed() { return CONFIG.baseSpeed * this.difficulty.speedFactor; }
+  get holdLimit() { return holdSecondsForLevel(this.save.holdLevel) * this.difficulty.holdFactor; }
+
+  start({ firstRun = !this.save.tutorialComplete } = {}) {
+    this.player = new Player({ hpLevel: this.save.hpLevel });
+    this.obstacles = [];
+    this.projectiles = [];
+    this.heals = [];
+    this.particles = [];
+    this.score = 0;
+    this.nextRecoveryScore = CONFIG.recoveryInterval;
+    this.currentPattern = null;
+    this.patternBatch = [];
+    this.patternIndex = 0;
+    this.patternElapsed = 0;
+    this.spawnIndex = 0;
+    this.phaseElapsed = 0;
+    this.firstRun = Boolean(firstRun);
+    this.state = firstRun ? 'tutorial' : 'warmup';
+    this.phaseRemaining = firstRun ? 20 : 9;
+    this.onEvent('state', { state: this.state });
+    this.onEvent('tutorialPrompt', { text: firstRun ? '탈출 프로토콜을 시작합니다' : '시스템 동기화 중' });
+    if (this.autoLoop && this.rafId === null && typeof requestAnimationFrame === 'function') {
+      this.lastTimestamp = null;
+      this.rafId = requestAnimationFrame(this.loop);
+    }
+  }
+
+  destroy() {
+    if (this.rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.rafId);
+    this.rafId = null;
+  }
+
+  loop(timestamp) {
+    const delta = this.lastTimestamp === null ? 0 : Math.min(0.05, (timestamp - this.lastTimestamp) / 1000);
+    this.lastTimestamp = timestamp;
+    this.step(delta);
+    this.render();
+    this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  step(deltaSeconds) {
+    const delta = Math.max(0, Math.min(0.05, Number(deltaSeconds) || 0));
+    if (this.state === 'paused' || this.state === 'title' || this.state === 'gameOver') return;
+    if (this.state === 'resumeCountdown') {
+      this.resumeRemaining -= delta;
+      this.onEvent('resumeTick', { value: Math.max(1, Math.ceil(this.resumeRemaining)) });
+      if (this.resumeRemaining <= 0) {
+        this.state = this.stateBeforePause;
+        this.onEvent('state', { state: this.state });
+      }
+      return;
+    }
+
+    this.elapsed += delta;
+    if (this.state === 'tutorial' || this.state === 'warmup') {
+      this.stepIntro(delta);
+      this.updateEntities(delta, false);
+      this.emitHud();
+      return;
+    }
+
+    if (this.state === 'running') {
+      this.stepRunning(delta);
+      this.updateEntities(delta, true);
+      this.emitHud();
+    }
+  }
+
+  stepIntro(delta) {
+    this.phaseRemaining -= delta;
+    this.phaseElapsed += delta;
+    const sequence = this.firstRun ? INTRO_FIRST : INTRO_REPEAT;
+    while (this.spawnIndex < sequence.length && this.phaseElapsed >= sequence[this.spawnIndex].at) {
+      const entry = sequence[this.spawnIndex];
+      this.obstacles.push(Obstacle.fromSpawn(entry.spawn));
+      if (entry.prompt) this.onEvent('tutorialPrompt', { text: entry.prompt });
+      this.spawnIndex += 1;
+    }
+    if (this.phaseRemaining <= 0.0001) {
+      this.state = 'running';
+      this.score = 0;
+      this.obstacles = [];
+      this.projectiles = [];
+      this.heals = [];
+      this.player.reset();
+      this.onEvent('tutorialPrompt', { text: '' });
+      this.onEvent('state', { state: 'running' });
+      if (this.firstRun) this.onEvent('tutorialComplete', {});
+    }
+  }
+
+  stepRunning(delta) {
+    this.score += 10 * this.difficulty.speedFactor * delta;
+    while (this.score >= this.nextRecoveryScore) {
+      this.spawnRecovery(this.nextRecoveryScore);
+      this.nextRecoveryScore += CONFIG.recoveryInterval;
+    }
+    this.stepPattern(delta);
+  }
+
+  stepPattern(delta) {
+    if (!this.currentPattern) {
+      if (!this.patternBatch.length || this.patternIndex >= this.patternBatch.length) {
+        this.patternBatch = this.patternDirector.nextBatch(this.difficulty.level);
+        this.patternIndex = 0;
+      }
+      this.currentPattern = this.patternBatch[this.patternIndex];
+      this.patternIndex += 1;
+      this.patternElapsed = 0;
+      this.spawnIndex = 0;
+    }
+    this.patternElapsed += delta;
+    while (
+      this.spawnIndex < this.currentPattern.spawns.length
+      && this.patternElapsed >= this.currentPattern.spawns[this.spawnIndex].at
+    ) {
+      const spawn = this.currentPattern.spawns[this.spawnIndex];
+      if (spawn.kind === 'heal') this.heals.push(new HealPickup({ x: CONFIG.width + 80, y: CONFIG.groundY - 155 }));
+      else this.obstacles.push(Obstacle.fromSpawn(spawn));
+      this.spawnIndex += 1;
+    }
+    if (this.patternElapsed >= this.currentPattern.duration) this.currentPattern = null;
+  }
+
+  spawnRecovery(score) {
+    this.obstacles = this.obstacles.filter((entry) => entry.x < CONFIG.width - 120);
+    const recovery = this.patternDirector.createRecoveryPattern(score);
+    const heal = recovery.spawns.find((spawn) => spawn.kind === 'heal');
+    this.heals.push(new HealPickup({ x: CONFIG.width + 90, y: CONFIG.groundY - 155 }));
+    this.onEvent('recoverySpawn', { score, heal });
+  }
+
+  updateEntities(delta, scoringEnabled) {
+    const speed = this.speed;
+    this.player.update(delta);
+
+    for (const obstacle of this.obstacles) obstacle.update(delta, speed);
+    for (const projectile of this.projectiles) projectile.update(delta);
+    for (const heal of this.heals) heal.update(delta, speed);
+    for (const particle of this.particles) {
+      particle.x += particle.vx * delta;
+      particle.y += particle.vy * delta;
+      particle.life -= delta;
+    }
+
+    this.resolveProjectileCollisions(scoringEnabled);
+    this.resolveHealCollisions();
+    this.resolvePlayerCollisions();
+
+    if (this.player.storedLevel !== null) {
+      this.player.holdRemaining -= delta;
+      if (this.player.holdRemaining <= 0 && this.state !== 'gameOver') this.releaseStored(true);
+    }
+
+    this.obstacles = this.obstacles.filter((entry) => !entry.dead && entry.right > -120);
+    this.projectiles = this.projectiles.filter((entry) => !entry.dead && entry.x < CONFIG.width + 180);
+    this.heals = this.heals.filter((entry) => !entry.dead && entry.x + entry.width > -80);
+    this.particles = this.particles.filter((entry) => entry.life > 0);
+  }
+
+  resolveProjectileCollisions(scoringEnabled) {
+    for (const projectile of this.projectiles) {
+      if (projectile.dead) continue;
+      const target = this.obstacles.find((obstacle) => !obstacle.dead && rectsOverlap(projectile.rect, obstacle.rect));
+      if (!target) continue;
+      const result = destroyScore(projectile.level, target.level);
+      projectile.dead = true;
+      if (result.destroyed) {
+        target.dead = true;
+        if (scoringEnabled) this.score += result.score;
+        this.spawnParticles(target.x + target.width / 2, target.y + target.height / 2, '#75fff1', 12);
+        this.onEvent('sound', { name: 'destroy' });
+      } else {
+        const failedX = this.player.right + this.speed * CONFIG.cutWindowSeconds;
+        target.x = Math.max(target.x, failedX + projectile.width + 24);
+        this.obstacles.push(new Obstacle({
+          x: failedX,
+          y: CONFIG.groundY - projectile.height,
+          width: projectile.width,
+          height: projectile.height,
+          level: projectile.level,
+          failedRelease: true,
+        }));
+        this.onEvent('sound', { name: 'fail' });
+      }
+    }
+  }
+
+  resolveHealCollisions() {
+    for (const heal of this.heals) {
+      if (!heal.dead && rectsOverlap(this.player.rect, heal.rect)) {
+        heal.dead = true;
+        const amount = this.player.heal(CONFIG.healAmount);
+        this.spawnParticles(heal.x, heal.y, '#75ff9c', 10);
+        this.onEvent('heal', { amount });
+        this.onEvent('sound', { name: 'heal' });
+      }
+    }
+  }
+
+  resolvePlayerCollisions() {
+    const previousBottom = this.player.previousY + this.player.height;
+    for (const obstacle of this.obstacles) {
+      if (obstacle.dead || !rectsOverlap(this.player.rect, obstacle.rect)) continue;
+      const contact = resolveContact({
+        descending: this.player.velocityY >= 0,
+        previousBottom,
+        top: obstacle.y,
+        normalY: previousBottom <= obstacle.y + 8 ? -1 : 0,
+      });
+      if (contact === 'top') {
+        this.player.setGroundedOn(obstacle.y);
+        continue;
+      }
+      if (this.state === 'tutorial') continue;
+      if (this.player.takeDamage(obstacle.damage)) {
+        this.screenShake = this.save.settings.screenShake ? 0.32 : 0;
+        this.spawnParticles(this.player.centerX, this.player.centerY, '#ff557a', 9);
+        this.onEvent('damage', { amount: obstacle.damage });
+        this.onEvent('sound', { name: 'damage' });
+        if (this.player.hp <= 0) {
+          this.endRun();
+          return;
+        }
+      }
+    }
+  }
+
+  performAction() {
+    if (!['tutorial', 'warmup', 'running'].includes(this.state)) return 'ignored';
+    if (this.player.storedLevel !== null) {
+      this.releaseStored(false);
+      return 'release';
+    }
+    const target = this.findCutTarget();
+    if (!target) return 'miss';
+    target.dead = true;
+    this.player.storedLevel = target.level;
+    this.player.holdRemaining = this.holdLimit;
+    this.spawnParticles(target.x, target.y, '#75fff1', 8);
+    this.onEvent('sound', { name: 'cut' });
+    this.onEvent('cut', { level: target.level });
+    this.obstacles = this.obstacles.filter((entry) => !entry.dead);
+    return 'cut';
+  }
+
+  findCutTarget() {
+    const candidates = this.obstacles
+      .filter((entry) => !entry.dead && entry.x >= this.player.right)
+      .map((entry) => ({ entry, time: (entry.x - this.player.right) / this.speed }))
+      .filter(({ time }) => isCuttable(time))
+      .sort((a, b) => a.time - b.time);
+    return candidates[0]?.entry ?? null;
+  }
+
+  releaseStored(automatic) {
+    const level = this.player.storedLevel;
+    if (level === null) return false;
+    this.projectiles.push(new Projectile({
+      x: this.player.right + 10,
+      y: this.player.centerY - 28,
+      level,
+      speed: this.speed * CONFIG.projectileSpeedFactor,
+    }));
+    this.player.storedLevel = null;
+    this.player.holdRemaining = 0;
+    this.onEvent('release', { level, automatic });
+    this.onEvent('sound', { name: 'release' });
+    return true;
+  }
+
+  pause() {
+    if (!['tutorial', 'warmup', 'running'].includes(this.state)) return;
+    this.stateBeforePause = this.state;
+    this.state = 'paused';
+    this.onEvent('state', { state: 'paused' });
+  }
+
+  resumeCountdown() {
+    if (this.state !== 'paused') return;
+    this.state = 'resumeCountdown';
+    this.resumeRemaining = 3;
+    this.onEvent('state', { state: 'resumeCountdown' });
+  }
+
+  endRun() {
+    if (this.state === 'gameOver') return;
+    this.state = 'gameOver';
+    const finalScore = Math.max(0, Math.floor(this.score));
+    const gold = goldForScore(finalScore);
+    this.onEvent('gameOver', { score: finalScore, gold });
+    this.onEvent('sound', { name: 'gameOver' });
+  }
+
+  emitHud() {
+    this.onEvent('hud', {
+      score: Math.floor(this.score),
+      hp: this.player.hp,
+      maxHp: this.player.maxHp,
+      storedLevel: this.player.storedLevel,
+      holdDisplay: displayTenths(this.player.holdRemaining),
+      difficulty: this.difficulty.level,
+    });
+  }
+
+  spawnParticles(x, y, color, count) {
+    if (this.save.settings.reducedMotion) return;
+    for (let index = 0; index < count; index += 1) {
+      const angle = (Math.PI * 2 * index) / count + Math.random() * 0.4;
+      const speed = 80 + Math.random() * 180;
+      this.particles.push({
+        x, y, color,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: 0.35 + Math.random() * 0.35,
+      });
+    }
+  }
+
+  render() {
+    const context = this.context;
+    if (!context?.save) return;
+    this.screenShake = Math.max(0, this.screenShake - 0.016);
+    const shake = this.screenShake > 0 ? Math.sin(this.elapsed * 90) * 8 * (this.screenShake / 0.32) : 0;
+    context.save();
+    context.translate(shake, 0);
+    this.drawBackground(context);
+    const target = this.player.storedLevel === null ? this.findCutTarget() : null;
+    for (const obstacle of this.obstacles) obstacle.draw(context, { targeted: obstacle === target });
+    for (const heal of this.heals) heal.draw(context);
+    for (const projectile of this.projectiles) projectile.draw(context);
+    this.drawPlayer(context);
+    for (const particle of this.particles) {
+      context.globalAlpha = Math.min(1, particle.life * 2.5);
+      context.fillStyle = particle.color;
+      context.fillRect(particle.x, particle.y, 6, 6);
+    }
+    context.globalAlpha = 1;
+    context.restore();
+  }
+
+  drawBackground(context) {
+    const gradient = context.createLinearGradient(0, 0, 0, CONFIG.height);
+    gradient.addColorStop(0, '#07111f');
+    gradient.addColorStop(0.65, '#10233a');
+    gradient.addColorStop(1, '#08121e');
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, CONFIG.width, CONFIG.height);
+
+    for (let layer = 0; layer < 3; layer += 1) {
+      const spacing = 260 - layer * 45;
+      const offset = -((this.elapsed * this.speed * (0.08 + layer * 0.05)) % spacing);
+      context.globalAlpha = 0.12 + layer * 0.06;
+      context.fillStyle = layer === 2 ? '#2c6985' : '#1b405d';
+      for (let x = offset; x < CONFIG.width + spacing; x += spacing) {
+        context.fillRect(x, 120 + layer * 65, 34 + layer * 12, 360 - layer * 40);
+        context.fillRect(x - 30, 140 + layer * 65, 110, 18);
+      }
+    }
+    context.globalAlpha = 1;
+
+    context.fillStyle = '#0a1826';
+    context.fillRect(0, CONFIG.groundY, CONFIG.width, CONFIG.height - CONFIG.groundY);
+    context.strokeStyle = 'rgba(75,216,255,.18)';
+    context.lineWidth = 2;
+    const floorOffset = (this.elapsed * this.speed) % 80;
+    for (let x = -floorOffset; x < CONFIG.width + 80; x += 80) {
+      context.beginPath();
+      context.moveTo(x, CONFIG.groundY);
+      context.lineTo(CONFIG.width / 2 + (x - CONFIG.width / 2) * 1.7, CONFIG.height);
+      context.stroke();
+    }
+    for (let y = CONFIG.groundY; y < CONFIG.height; y += 24) {
+      context.beginPath();
+      context.moveTo(0, y);
+      context.lineTo(CONFIG.width, y);
+      context.stroke();
+    }
+  }
+
+  drawPlayer(context) {
+    const player = this.player;
+    context.save();
+    if (player.invulnerableRemaining > 0) context.globalAlpha = 0.45 + Math.sin(this.elapsed * 35) * 0.25;
+    context.translate(player.x, player.y);
+    context.fillStyle = '#d8e8ef';
+    context.strokeStyle = '#75fff1';
+    context.lineWidth = 3;
+    context.shadowColor = '#2affd5';
+    context.shadowBlur = player.storedLevel === null ? 8 : 18;
+    if (player.sliding) {
+      context.fillRect(16, 12, 62, 34);
+      context.strokeRect(16, 12, 62, 34);
+      context.fillStyle = '#ffcf5a';
+      context.fillRect(70, 19, 16, 15);
+    } else {
+      context.beginPath();
+      context.roundRect(17, 30, 36, 46, 8);
+      context.fill();
+      context.stroke();
+      context.beginPath();
+      context.arc(35, 17, 15, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+      context.fillStyle = '#ffcf5a';
+      context.fillRect(31, 13, 15, 7);
+      const stride = player.grounded ? Math.sin(this.elapsed * 18) * 8 : 0;
+      context.strokeStyle = '#c9dce5';
+      context.lineWidth = 8;
+      context.beginPath();
+      context.moveTo(27, 73); context.lineTo(22 + stride, 101);
+      context.moveTo(44, 73); context.lineTo(49 - stride, 101);
+      context.moveTo(18, 39); context.lineTo(4, 65 + stride * 0.4);
+      context.moveTo(52, 39); context.lineTo(65, 65 - stride * 0.4);
+      context.stroke();
+    }
+    if (player.storedLevel !== null) {
+      context.globalAlpha = 0.85;
+      context.fillStyle = '#75fff1';
+      context.strokeStyle = '#e7fffb';
+      context.fillRect(-18, -34, 42, 26);
+      context.strokeRect(-18, -34, 42, 26);
+    }
+    context.restore();
+  }
+}

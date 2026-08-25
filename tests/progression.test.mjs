@@ -8,6 +8,7 @@ import {
   holdSecondsForLevel,
   displayTenths,
 } from '../js/progression.js';
+import { Player, isCuttable, resolveContact, canTakeDamage } from '../js/player.js';
 
 test('gold formula rewards the first point at score 308 without a cap', () => {
   assert.equal(goldForScore(307), 0);
@@ -50,4 +51,40 @@ test('timer display always rounds remaining time upward to a tenth', () => {
   assert.equal(displayTenths(0.94), 1);
   assert.equal(displayTenths(0.01), 0.1);
   assert.equal(displayTenths(0), 0);
+});
+
+test('cut targeting includes only approaching obstacles inside the time window', () => {
+  assert.equal(isCuttable(0.6, 0.6), true);
+  assert.equal(isCuttable(0.61, 0.6), false);
+  assert.equal(isCuttable(-0.01, 0.6), false);
+});
+
+test('descending contact from above is a safe landing but side contact damages', () => {
+  assert.equal(resolveContact({ descending: true, previousBottom: 500, top: 504, normalY: -1 }), 'top');
+  assert.equal(resolveContact({ descending: false, previousBottom: 520, top: 504, normalY: 0 }), 'damage');
+  assert.equal(resolveContact({ descending: true, previousBottom: 540, top: 504, normalY: 0 }), 'damage');
+});
+
+test('damage is accepted only after invulnerability expires', () => {
+  assert.equal(canTakeDamage(0), true);
+  assert.equal(canTakeDamage(-0.1), true);
+  assert.equal(canTakeDamage(0.001), false);
+});
+
+test('player performs one fixed jump from the ground', () => {
+  const player = new Player({ hpLevel: 0 });
+  const startingY = player.y;
+  player.requestJump();
+  player.update(0.016);
+  assert.ok(player.y < startingY);
+  assert.equal(player.grounded, false);
+});
+
+test('player damage starts invulnerability and cannot exceed max healing', () => {
+  const player = new Player({ hpLevel: 0 });
+  assert.equal(player.takeDamage(35), true);
+  assert.equal(player.hp, 65);
+  assert.equal(player.takeDamage(50), false);
+  player.heal(200);
+  assert.equal(player.hp, 100);
 });
