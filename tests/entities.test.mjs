@@ -16,13 +16,18 @@ test('rectangle overlap excludes touching edges and includes real intersections'
 test('ground and overhead obstacles use distinct vertical placement', () => {
   const ground = Obstacle.fromSpawn({ level: 1, placement: 'ground', width: 70, height: 90 }, 1300);
   const overhead = Obstacle.fromSpawn({ level: 2, placement: 'overhead', width: 100, height: 72 }, 1300);
+  assert.deepEqual([ground.width, ground.height], [88, 88]);
+  assert.deepEqual([overhead.width, overhead.height], [88, 88]);
   assert.equal(ground.y + ground.height, 610);
-  assert.ok(overhead.y + overhead.height < 560);
+  assert.equal(overhead.y + overhead.height, 544);
+  assert.equal(rectsOverlap({ x: 1300, y: 506, width: 64, height: 104 }, overhead.rect), true);
+  assert.equal(rectsOverlap({ x: 1300, y: 554, width: 94, height: 56 }, overhead.rect), false);
   assert.equal(overhead.damage, 35);
 });
 
 test('projectile advances and heal pickup reports its collision rectangle', () => {
   const projectile = new Projectile({ x: 300, y: 500, level: 3, speed: 810 });
+  assert.equal(projectile.width, projectile.height);
   projectile.update(0.5);
   assert.equal(projectile.x, 705);
   const heal = new HealPickup({ x: 900, y: 430 });

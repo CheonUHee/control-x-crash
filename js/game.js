@@ -8,7 +8,7 @@ import {
 } from './progression.js';
 import { PatternDirector } from './patterns.js';
 import { Player, isCuttable, resolveContact } from './player.js';
-import { HealPickup, Obstacle, Projectile, rectsOverlap } from './entities.js';
+import { drawCrate, HealPickup, Obstacle, Projectile, rectsOverlap } from './entities.js';
 
 const INTRO_FIRST = Object.freeze([
   { at: 2.0, prompt: '↑  점프', spawn: { level: 1, placement: 'ground', width: 70, height: 86 } },
@@ -23,6 +23,16 @@ const INTRO_REPEAT = Object.freeze([
   { at: 3.8, spawn: { level: 1, placement: 'overhead', width: 120, height: 72 } },
   { at: 6.5, spawn: { level: 2, placement: 'ground', width: 74, height: 94 } },
 ]);
+
+export function bufferIndicatorModel(player) {
+  return {
+    centerX: player.x - 34,
+    centerY: player.y - 22,
+    radius: 31,
+    level: player.storedLevel,
+    label: displayTenths(player.holdRemaining).toFixed(1),
+  };
+}
 
 export class Game {
   constructor({ canvas, save, onEvent = () => {}, autoLoop = true }) {
@@ -225,8 +235,7 @@ export class Game {
         this.spawnParticles(target.x + target.width / 2, target.y + target.height / 2, '#75fff1', 12);
         this.onEvent('sound', { name: 'destroy' });
       } else {
-        const failedX = this.player.right + this.speed * CONFIG.cutWindowSeconds;
-        target.x = Math.max(target.x, failedX + projectile.width + 24);
+        const failedX = target.x - projectile.width - CONFIG.failedReleaseGap;
         this.obstacles.push(new Obstacle({
           x: failedX,
           y: CONFIG.groundY - projectile.height,
@@ -312,7 +321,7 @@ export class Game {
     if (level === null) return false;
     this.projectiles.push(new Projectile({
       x: this.player.right + 10,
-      y: this.player.centerY - 28,
+      y: this.player.centerY - CONFIG.projectileSize / 2,
       level,
       speed: this.speed * CONFIG.projectileSpeedFactor,
     }));
@@ -468,13 +477,35 @@ export class Game {
       context.moveTo(52, 39); context.lineTo(65, 65 - stride * 0.4);
       context.stroke();
     }
-    if (player.storedLevel !== null) {
-      context.globalAlpha = 0.85;
-      context.fillStyle = '#75fff1';
-      context.strokeStyle = '#e7fffb';
-      context.fillRect(-18, -34, 42, 26);
-      context.strokeRect(-18, -34, 42, 26);
-    }
+    context.restore();
+    if (player.storedLevel !== null) this.drawBufferIndicator(context);
+  }
+
+  drawBufferIndicator(context) {
+    const { centerX, centerY, radius, level, label } = bufferIndicatorModel(this.player);
+    context.save();
+    context.fillStyle = 'rgba(4,15,25,.9)';
+    context.strokeStyle = '#75fff1';
+    context.lineWidth = 3;
+    context.shadowColor = '#2affd5';
+    context.shadowBlur = 18;
+    context.beginPath();
+    context.arc(centerX, centerY, radius, 0, Math.PI * 2);
+    context.fill();
+    context.stroke();
+    drawCrate(context, {
+      x: centerX - 18,
+      y: centerY - 18,
+      size: 36,
+      level,
+      alpha: 1,
+    });
+    context.shadowBlur = 10;
+    context.fillStyle = '#e7fffb';
+    context.font = '800 20px ui-monospace, monospace';
+    context.textAlign = 'center';
+    context.textBaseline = 'bottom';
+    context.fillText(label, centerX, centerY - radius - 7);
     context.restore();
   }
 }

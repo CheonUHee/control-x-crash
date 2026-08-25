@@ -129,16 +129,13 @@ export class UIController {
     this.resumeCount.hidden = state !== 'resumeCountdown';
   }
 
-  updateHud({ score, hp, maxHp, storedLevel, holdDisplay, difficulty }) {
+  updateHud({ score, hp, maxHp, difficulty }) {
     byId('hud-score').textContent = score.toLocaleString('ko-KR');
     byId('hud-best').textContent = Math.max(this.save.highScore, score).toLocaleString('ko-KR');
     byId('hud-hp').textContent = Math.ceil(hp);
     byId('hud-max-hp').textContent = maxHp;
     byId('hud-hp-fill').style.width = `${Math.max(0, (hp / maxHp) * 100)}%`;
     byId('hud-tier').textContent = String(difficulty).padStart(2, '0');
-    byId('hud-storage').textContent = storedLevel === null ? 'EMPTY' : `LEVEL ${storedLevel}`;
-    byId('hud-hold').textContent = storedLevel === null ? '—' : `${holdDisplay.toFixed(1)} SEC`;
-    byId('storage-block').classList.toggle('is-loaded', storedLevel !== null);
   }
 
   showResults({ score, gold }) {

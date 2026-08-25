@@ -8,10 +8,73 @@ export function rectsOverlap(a, b) {
 }
 
 const LEVEL_STYLES = Object.freeze({
-  1: { fill: '#4bd8ff', edge: '#b7f4ff' },
-  2: { fill: '#ffc857', edge: '#fff0b0' },
-  3: { fill: '#ff557a', edge: '#ffc1cf' },
+  1: { fill: '#9a572f', edge: '#ffd1a1', detail: '#5d321d' },
+  2: { fill: '#e89836', edge: '#ffe39a', detail: '#70451b' },
+  3: { fill: '#9a45d4', edge: '#75fff1', detail: '#251242' },
 });
+
+export function drawCrate(context, { x, y, size, level, alpha = 0.96 }) {
+  const style = LEVEL_STYLES[level] ?? LEVEL_STYLES[1];
+  context.save();
+  context.globalAlpha = alpha;
+  context.fillStyle = style.fill;
+  context.strokeStyle = style.edge;
+  context.lineWidth = Math.max(2, size * 0.035);
+  context.shadowColor = style.edge;
+  context.shadowBlur = Math.max(6, size * 0.14);
+
+  context.beginPath();
+  if (level === 3) {
+    const bevel = size * 0.14;
+    context.moveTo(x + bevel, y);
+    context.lineTo(x + size - bevel, y);
+    context.lineTo(x + size, y + bevel);
+    context.lineTo(x + size, y + size - bevel);
+    context.lineTo(x + size - bevel, y + size);
+    context.lineTo(x + bevel, y + size);
+    context.lineTo(x, y + size - bevel);
+    context.lineTo(x, y + bevel);
+    context.closePath();
+  } else {
+    context.rect(x, y, size, size);
+  }
+  context.fill();
+  context.stroke();
+
+  context.shadowBlur = 0;
+  context.strokeStyle = style.detail;
+  context.lineWidth = Math.max(2, size * 0.055);
+  if (level === 1) {
+    const inset = size * 0.16;
+    context.strokeRect(x + inset, y + inset, size - inset * 2, size - inset * 2);
+    context.beginPath();
+    context.moveTo(x + inset, y + inset);
+    context.lineTo(x + size - inset, y + size - inset);
+    context.moveTo(x + size - inset, y + inset);
+    context.lineTo(x + inset, y + size - inset);
+    context.stroke();
+  } else if (level === 2) {
+    for (let offset = 0.2; offset < 0.9; offset += 0.18) {
+      context.beginPath();
+      context.moveTo(x + size * offset, y + size * 0.12);
+      context.lineTo(x + size * offset, y + size * 0.88);
+      context.stroke();
+    }
+    context.strokeRect(x + size * 0.08, y + size * 0.08, size * 0.84, size * 0.84);
+  } else {
+    context.strokeRect(x + size * 0.22, y + size * 0.22, size * 0.56, size * 0.56);
+    context.fillStyle = style.edge;
+    context.fillRect(x + size * 0.33, y + size * 0.43, size * 0.34, size * 0.14);
+    context.strokeStyle = '#f1b8ff';
+    context.beginPath();
+    context.moveTo(x + size * 0.08, y + size * 0.5);
+    context.lineTo(x + size * 0.22, y + size * 0.5);
+    context.moveTo(x + size * 0.78, y + size * 0.5);
+    context.lineTo(x + size * 0.92, y + size * 0.5);
+    context.stroke();
+  }
+  context.restore();
+}
 
 export class Obstacle {
   constructor({ x, y, width, height, level = 1, placement = 'ground', failedRelease = false }) {
@@ -27,11 +90,11 @@ export class Obstacle {
   }
 
   static fromSpawn(spawn, x = CONFIG.width + 80) {
-    const width = spawn.width ?? 74;
-    const height = spawn.height ?? 96;
+    const width = CONFIG.obstacleSize;
+    const height = CONFIG.obstacleSize;
     const placement = spawn.placement ?? 'ground';
     const y = placement === 'overhead'
-      ? CONFIG.groundY - 205
+      ? CONFIG.groundY - CONFIG.overheadClearance - height
       : CONFIG.groundY - height;
     return new Obstacle({ x, y, width, height, level: spawn.level ?? 1, placement });
   }
@@ -44,47 +107,14 @@ export class Obstacle {
   }
 
   draw(context, { targeted = false } = {}) {
-    const style = LEVEL_STYLES[this.level];
     context.save();
-    context.shadowColor = style.fill;
-    context.shadowBlur = 14;
-    context.fillStyle = style.fill;
-    context.strokeStyle = style.edge;
-    context.lineWidth = 3;
-
-    context.beginPath();
-    if (this.level === 1) {
-      const radius = Math.min(18, this.width / 4, this.height / 4);
-      context.roundRect(this.x, this.y, this.width, this.height, radius);
-    } else if (this.level === 2) {
-      context.moveTo(this.x + 12, this.y);
-      context.lineTo(this.right - 12, this.y);
-      context.lineTo(this.right, this.y + 18);
-      context.lineTo(this.right - 8, this.y + this.height);
-      context.lineTo(this.x + 8, this.y + this.height);
-      context.lineTo(this.x, this.y + 18);
-      context.closePath();
-    } else {
-      const spikes = 5;
-      for (let index = 0; index <= spikes; index += 1) {
-        const px = this.x + (this.width * index) / spikes;
-        const py = index % 2 === 0 ? this.y + 12 : this.y;
-        if (index === 0) context.moveTo(px, py);
-        else context.lineTo(px, py);
-      }
-      context.lineTo(this.right, this.y + this.height);
-      context.lineTo(this.x, this.y + this.height);
-      context.closePath();
-    }
-    context.globalAlpha = this.failedRelease ? 0.82 : 0.95;
-    context.fill();
-    context.stroke();
-
-    context.globalAlpha = 0.25;
-    context.fillStyle = '#06121f';
-    for (let y = this.y + 12; y < this.y + this.height; y += 16) {
-      context.fillRect(this.x + 6, y, this.width - 12, 3);
-    }
+    drawCrate(context, {
+      x: this.x,
+      y: this.y,
+      size: Math.min(this.width, this.height),
+      level: this.level,
+      alpha: this.failedRelease ? 0.8 : 0.96,
+    });
 
     if (targeted) {
       context.globalAlpha = 1;
@@ -105,8 +135,8 @@ export class Projectile {
     this.y = y;
     this.level = level;
     this.speed = speed;
-    this.width = 58 + level * 8;
-    this.height = 44 + level * 7;
+    this.width = CONFIG.projectileSize;
+    this.height = CONFIG.projectileSize;
     this.dead = false;
   }
 
@@ -117,21 +147,13 @@ export class Projectile {
   }
 
   draw(context) {
-    const style = LEVEL_STYLES[this.level];
     context.save();
     const trail = context.createLinearGradient(this.x - 110, 0, this.x + this.width, 0);
     trail.addColorStop(0, 'rgba(117,255,241,0)');
     trail.addColorStop(1, 'rgba(117,255,241,.65)');
     context.fillStyle = trail;
     context.fillRect(this.x - 110, this.y + this.height * 0.35, 115, this.height * 0.3);
-    context.fillStyle = style.fill;
-    context.strokeStyle = '#c9fff8';
-    context.shadowColor = '#2affd5';
-    context.shadowBlur = 18;
-    context.lineWidth = 3;
-    context.globalAlpha = 0.88;
-    context.fillRect(this.x, this.y, this.width, this.height);
-    context.strokeRect(this.x, this.y, this.width, this.height);
+    drawCrate(context, { x: this.x, y: this.y, size: this.width, level: this.level, alpha: 0.9 });
     context.restore();
   }
 }
