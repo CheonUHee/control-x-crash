@@ -1,8 +1,10 @@
 import { Game } from './game.js';
 import { loadSave } from './storage.js';
 import { UIController } from './ui.js';
+import { AudioEngine } from './audio.js';
 
 const save = loadSave(globalThis.localStorage);
+const audio = new AudioEngine(() => save.settings);
 const ui = new UIController({ save });
 const game = new Game({
   canvas: ui.canvas,
@@ -23,14 +25,17 @@ ui.setActions({
   stop: () => {
     game.state = 'title';
   },
-  sound: () => {},
+  sound: (name) => audio.play(name),
 });
 
 document.addEventListener('keydown', (event) => {
   if (!isPlaying()) return;
   if (['ArrowUp', 'ArrowDown', 'Space'].includes(event.code)) event.preventDefault();
   if (event.repeat) return;
-  if (event.code === 'ArrowUp') game.player.requestJump();
+  if (event.code === 'ArrowUp') {
+    game.player.requestJump();
+    audio.play('jump');
+  }
   if (event.code === 'ArrowDown') game.player.setSlideHeld(true);
   if (event.code === 'Space') game.performAction();
   if (event.code === 'Escape' || event.code === 'KeyP') {
