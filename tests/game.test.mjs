@@ -56,6 +56,25 @@ test('game samples terrain for the player and newly spawned obstacles', () => {
   assert.equal(game.player.bottom, 560);
 });
 
+test('pattern spawn offsets keep simultaneous obstacles spatially adjacent', () => {
+  const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
+  game.start({ firstRun: false });
+  game.currentPattern = {
+    id: 'offset-test', difficulty: 1, duration: 1, safe: true, terrain: [],
+    spawns: [
+      { at: 0, kind: 'obstacle', level: 2, placement: 'ground', shape: 'I1', xOffset: 0 },
+      { at: 0, kind: 'obstacle', level: 1, placement: 'ground', shape: 'I2V', xOffset: 36 },
+    ],
+  };
+  game.patternElapsed = 0;
+  game.spawnIndex = 0;
+
+  game.stepPattern(0);
+
+  assert.equal(game.obstacles.length, 2);
+  assert.equal(game.obstacles[1].x - game.obstacles[0].right, 0);
+});
+
 test('a missed tutorial instruction repeats the same stage', () => {
   const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
   game.start({ firstRun: true });

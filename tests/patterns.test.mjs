@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDefaultSave } from '../js/storage.js';
+import * as patternModule from '../js/patterns.js';
 import {
   breachSequence,
   equalizer,
@@ -15,10 +16,13 @@ const cycleRng = () => {
   return () => values[index++ % values.length];
 };
 
-test('pattern catalog contains four templates for every difficulty', () => {
-  for (let difficulty = 1; difficulty <= 5; difficulty += 1) {
-    assert.equal(PATTERNS.filter((pattern) => pattern.difficulty === difficulty).length, 4);
-  }
+test('pattern catalog adds a fifth tier-two template without shrinking other tiers', () => {
+  assert.deepEqual(
+    Array.from({ length: 5 }, (_, index) => (
+      PATTERNS.filter((pattern) => pattern.difficulty === index + 1).length
+    )),
+    [4, 5, 4, 4, 4],
+  );
 });
 
 test('terrain flow returns to its base height without gaps', () => {
@@ -57,13 +61,60 @@ test('catalog includes equalizer and repeated breach setpieces', () => {
   assert.ok(PATTERNS.every((entry) => entry.terrain.at(-1).floorY === 560));
 });
 
+test('opening catalog makes roughly one third of obstacles level two', () => {
+  const openingObstacles = PATTERNS
+    .filter((entry) => entry.difficulty === 1)
+    .flatMap((entry) => entry.spawns)
+    .filter((spawn) => spawn.kind === 'obstacle');
+  const levelTwoRatio = openingObstacles.filter((spawn) => spawn.level === 2).length
+    / openingObstacles.length;
+
+  assert.ok(levelTwoRatio >= 0.25 && levelTwoRatio <= 0.35);
+});
+
+test('score unlocks visual, level-three, and breach motifs earlier', () => {
+  const patternsForScore = patternModule.patternsForScore ?? (() => []);
+  const at3000 = patternsForScore(3000);
+  const at4499 = patternsForScore(4499);
+  const at4500 = patternsForScore(4500);
+  const at5000 = patternsForScore(5000);
+
+  assert.ok(at3000.some((entry) => entry.family === 'equalizer'));
+  assert.ok(at3000.some((entry) => entry.family === 'staircase'));
+  assert.equal(at4499.some((entry) => entry.spawns.some((spawn) => spawn.level === 3)), false);
+  assert.ok(at4500.some((entry) => entry.spawns.some((spawn) => spawn.level === 3)));
+  assert.ok(at5000.some((entry) => entry.family === 'breach'));
+});
+
+test('level three occupies about a tenth of the catalog when first unlocked', () => {
+  const patternsForScore = patternModule.patternsForScore ?? (() => []);
+  const obstacles = patternsForScore(4500)
+    .flatMap((entry) => entry.spawns)
+    .filter((spawn) => spawn.kind === 'obstacle');
+  const levelThreeRatio = obstacles.filter((spawn) => spawn.level === 3).length / obstacles.length;
+
+  assert.ok(levelThreeRatio >= 0.1 && levelThreeRatio <= 0.15);
+});
+
+test('dense staircase is a gapless cut-release chain with a walkable tail', () => {
+  const staircase = PATTERNS.find((entry) => entry.id === 'd2-staircase-breach');
+  assert.ok(staircase);
+  assert.equal(staircase.family, 'staircase');
+  assert.deepEqual(staircase.spawns.map((spawn) => spawn.shape), [
+    'I1', 'I2V', 'I3V', 'I3V', 'I2V', 'I1',
+  ]);
+  assert.deepEqual(staircase.spawns.map((spawn) => spawn.level), [2, 1, 2, 1, 2, 1]);
+  assert.deepEqual(staircase.spawns.map((spawn) => spawn.xOffset), [0, 36, 72, 108, 144, 180]);
+  assert.ok(staircase.spawns.every((spawn) => spawn.at === staircase.spawns[0].at));
+});
+
 test('batch inherits eight seen patterns and introduces two unseen patterns', () => {
   const save = createDefaultSave();
   const eligible = PATTERNS.filter((pattern) => pattern.difficulty <= 5);
   const previouslySeen = new Set(eligible.slice(0, 10).map((pattern) => pattern.id));
   save.seenPatternIds = [...previouslySeen];
   const director = new PatternDirector({ save, rng: cycleRng() });
-  const batch = director.nextBatch(5);
+  const batch = director.nextBatch(12000);
 
   assert.equal(batch.length, 10);
   assert.equal(batch.filter((pattern) => previouslySeen.has(pattern.id)).length, 8);
@@ -77,11 +128,23 @@ test('exhausted novelty falls back without immediate repeats', () => {
   save.seenPatternIds = PATTERNS.map((pattern) => pattern.id);
   save.recentPatternIds = PATTERNS.slice().reverse().map((pattern) => pattern.id);
   const director = new PatternDirector({ save, rng: () => 0 });
-  const batch = director.nextBatch(3);
+  const batch = director.nextBatch(6000);
 
   assert.equal(batch.length, 10);
   assert.ok(batch.every((pattern, index) => index === 0 || pattern.id !== batch[index - 1].id));
   assert.equal(batch[0].id, 'd1-blocks');
+});
+
+test('batch avoids either of the previous two motif families when alternatives exist', () => {
+  const save = createDefaultSave();
+  save.seenPatternIds = PATTERNS.map((pattern) => pattern.id);
+  const director = new PatternDirector({ save, rng: cycleRng() });
+  const batch = director.nextBatch(12000);
+
+  for (let index = 2; index < batch.length; index += 1) {
+    assert.notEqual(batch[index].family, batch[index - 1].family);
+    assert.notEqual(batch[index].family, batch[index - 2].family);
+  }
 });
 
 test('recovery pattern is reachable and tagged for its score milestone', () => {
