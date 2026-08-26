@@ -132,6 +132,47 @@ test('missing the first object target retries only that practice', () => {
   assert.equal(game.tutorialObstacle.level, 1);
 });
 
+test('the second object practice freezes the stacked result before requiring a jump', () => {
+  const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
+  game.start({ firstRun: true });
+  game.tutorialStepIndex = 10;
+  game.startTutorialStep();
+  const levelTwo = game.tutorialObstacle;
+  assert.equal(game.player.storedLevel, 1);
+  assert.equal(game.performAction(), 'release');
+  game.projectiles[0].x = levelTwo.x;
+  game.projectiles[0].y = levelTwo.y;
+  game.resolveProjectileCollisions(false);
+
+  const stacked = game.obstacles.find((entry) => entry.failedRelease);
+  assert.ok(stacked);
+  assert.equal(game.tutorialStepId, 'object-observe');
+  const frozenPositions = game.obstacles.map((entry) => entry.x);
+  for (let frame = 0; frame < 20; frame += 1) game.step(0.05);
+  assert.deepEqual(game.obstacles.map((entry) => entry.x), frozenPositions);
+  assert.equal(game.tutorialStepId, 'object-observe');
+  for (let frame = 0; frame < 4; frame += 1) game.step(0.05);
+  assert.equal(game.tutorialStepId, 'object-jump');
+
+  game.requestJump();
+  for (const obstacle of game.obstacles) obstacle.x = game.player.x - obstacle.width - 10;
+  game.step(0.05);
+  assert.equal(game.tutorialStepId, 'addinfo');
+});
+
+test('jumping without first observing a failed release cannot skip the second practice', () => {
+  const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
+  game.start({ firstRun: true });
+  game.tutorialStepIndex = 10;
+  game.startTutorialStep();
+  game.requestJump();
+  const target = game.tutorialObstacle;
+  target.x = game.player.x - target.width - 10;
+  game.step(0.05);
+  assert.equal(game.tutorialStepId, 'object-failure-practice');
+  assert.ok(game.tutorialRetryRemaining > 0);
+});
+
 test('space cuts the closest valid obstacle then releases a projectile', () => {
   const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
   game.start({ firstRun: false });

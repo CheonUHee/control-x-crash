@@ -75,6 +75,8 @@ export class Game {
     this.tutorialAttemptFailed = false;
     this.tutorialObstacle = null;
     this.tutorialManualRelease = false;
+    this.tutorialWorldFrozen = false;
+    this.tutorialObservationRemaining = 0;
     this.state = firstRun ? 'tutorial' : 'running';
     this.onEvent('state', { state: this.state });
     if (firstRun) this.startTutorialStep();
@@ -117,6 +119,10 @@ export class Game {
         this.emitHud();
         return;
       }
+      if (this.tutorialWorldFrozen) {
+        this.emitHud();
+        return;
+      }
       this.updateEntities(delta, false);
       this.evaluateTutorialStep();
       this.emitHud();
@@ -136,6 +142,14 @@ export class Game {
       if (this.tutorialRetryRemaining <= 0.0001) {
         this.tutorialRetryRemaining = 0;
         this.startTutorialStep();
+      }
+      return true;
+    }
+    if (this.tutorialStep?.kind === 'observation') {
+      this.tutorialObservationRemaining = Math.max(0, this.tutorialObservationRemaining - delta);
+      if (this.tutorialObservationRemaining <= 0.0001) {
+        this.tutorialWorldFrozen = false;
+        this.completeTutorialStep();
       }
       return true;
     }
@@ -165,7 +179,9 @@ export class Game {
     this.tutorialAttemptFailed = false;
     this.tutorialManualRelease = false;
     this.tutorialElapsed = 0;
-    this.tutorialObstacle = null;
+    this.tutorialWorldFrozen = step.kind === 'observation';
+    this.tutorialObservationRemaining = step.kind === 'observation' ? step.duration : 0;
+    if (!step.preserveWorld) this.tutorialObstacle = null;
     if (step.spawn) {
       this.tutorialObstacle = Obstacle.fromSpawn(step.spawn);
       this.obstacles.push(this.tutorialObstacle);
@@ -181,6 +197,19 @@ export class Game {
 
   evaluateTutorialStep() {
     if (this.tutorialRetryRemaining > 0) return;
+    if (this.tutorialStep?.kind === 'jump-practice') {
+      if (this.tutorialAttemptFailed) {
+        this.retryTutorialStep(10);
+        return;
+      }
+      const passedAllObstacles = this.obstacles.length > 0
+        && this.obstacles.every((obstacle) => obstacle.right < this.player.x);
+      if (passedAllObstacles) {
+        if (this.tutorialActionSeen) this.completeTutorialStep();
+        else this.retryTutorialStep(10);
+      }
+      return;
+    }
     if (this.tutorialStep?.kind === 'release-practice') {
       const targetInvalid = !this.tutorialObstacle
         || this.tutorialObstacle.dead
@@ -237,7 +266,10 @@ export class Game {
 
   requestJump() {
     this.player.requestJump();
-    if (this.state === 'tutorial' && this.tutorialStageId === 'jump') this.tutorialActionSeen = true;
+    if (
+      this.state === 'tutorial'
+      && (this.tutorialStageId === 'jump' || this.tutorialStepId === 'object-jump')
+    ) this.tutorialActionSeen = true;
   }
 
   setSlideHeld(held) {
@@ -355,6 +387,12 @@ export class Game {
           failedRelease: true,
         }));
         this.onEvent('sound', { name: 'fail' });
+        if (
+          this.state === 'tutorial'
+          && this.tutorialStepId === 'object-failure-practice'
+          && target === this.tutorialObstacle
+          && this.tutorialManualRelease
+        ) this.completeTutorialStep();
       }
     }
   }
