@@ -99,8 +99,8 @@ export class Player {
     else if (!this.slideHeld) this.exitSlide();
 
     const gravity = (8 * CONFIG.jumpHeight) / (CONFIG.jumpDuration ** 2);
+    this.y += this.velocityY * delta + 0.5 * gravity * delta ** 2;
     this.velocityY += gravity * delta;
-    this.y += this.velocityY * delta;
 
     if (this.bottom >= floorY) {
       this.y = floorY - this.height;

@@ -81,6 +81,26 @@ test('player performs one fixed jump from the ground', () => {
   assert.equal(player.grounded, false);
 });
 
+test('jump clears one standard block but not a three-cell wall and lands quickly', () => {
+  const player = new Player({ hpLevel: 0 });
+  const startingY = player.y;
+  let minimumY = startingY;
+  let elapsed = 0;
+  player.requestJump();
+
+  while (elapsed < 1 && (elapsed === 0 || !player.grounded)) {
+    player.update(0.01);
+    elapsed += 0.01;
+    minimumY = Math.min(minimumY, player.y);
+  }
+
+  const rise = startingY - minimumY;
+  assert.ok(rise >= 98 && rise <= 102, `expected ~100px rise, got ${rise}`);
+  assert.ok(rise > 72, `expected to clear 72px, got ${rise}`);
+  assert.ok(rise < 108, `expected to stay below 108px, got ${rise}`);
+  assert.ok(elapsed >= 0.56 && elapsed <= 0.61, `expected ~0.58s, got ${elapsed}`);
+});
+
 test('player damage starts invulnerability and cannot exceed max healing', () => {
   const player = new Player({ hpLevel: 0 });
   assert.equal(player.takeDamage(35), true);

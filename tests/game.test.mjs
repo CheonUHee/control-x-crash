@@ -223,8 +223,8 @@ test('a weaker failed release preserves the field obstacle and stops beside the 
     const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
     game.start({ firstRun: false });
     game.state = 'running';
-    const target = new Obstacle({ x: collisionX, y: 522, width: 88, height: 88, level: 3 });
-    const projectile = new Projectile({ x: collisionX - 12, y: 522, level: 1, speed: 900 });
+    const target = new Obstacle({ x: collisionX, y: 472, width: 88, height: 88, level: 3 });
+    const projectile = new Projectile({ x: collisionX - 12, y: 472, level: 1, speed: 900 });
     game.obstacles = [target];
     game.projectiles = [projectile];
 
@@ -235,7 +235,7 @@ test('a weaker failed release preserves the field obstacle and stops beside the 
     assert.ok(failedRelease);
     assert.equal(failedRelease.right, target.x - 8);
     assert.deepEqual([failedRelease.width, failedRelease.height], [88, 88]);
-    assert.equal(failedRelease.y + failedRelease.height, 610);
+    assert.equal(failedRelease.y + failedRelease.height, 560);
     assert.equal(target.y + target.height, failedRelease.y + failedRelease.height);
   }
 });

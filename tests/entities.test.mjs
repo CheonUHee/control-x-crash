@@ -18,10 +18,10 @@ test('ground and overhead obstacles use distinct vertical placement', () => {
   const overhead = Obstacle.fromSpawn({ level: 2, placement: 'overhead', width: 100, height: 72 }, 1300);
   assert.deepEqual([ground.width, ground.height], [88, 88]);
   assert.deepEqual([overhead.width, overhead.height], [88, 88]);
-  assert.equal(ground.y + ground.height, 610);
-  assert.equal(overhead.y + overhead.height, 544);
-  assert.equal(rectsOverlap({ x: 1300, y: 506, width: 64, height: 104 }, overhead.rect), true);
-  assert.equal(rectsOverlap({ x: 1300, y: 554, width: 94, height: 56 }, overhead.rect), false);
+  assert.equal(ground.y + ground.height, 560);
+  assert.equal(overhead.y + overhead.height, 494);
+  assert.equal(rectsOverlap({ x: 1300, y: 456, width: 64, height: 104 }, overhead.rect), true);
+  assert.equal(rectsOverlap({ x: 1300, y: 504, width: 94, height: 56 }, overhead.rect), false);
   assert.equal(overhead.damage, 35);
 });
 
