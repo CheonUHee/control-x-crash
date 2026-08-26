@@ -23,3 +23,16 @@ test('terrain nodes scroll with the world and reset cleanly', () => {
   assert.deepEqual(terrain.nodes, []);
   assert.deepEqual(terrain.sample(260), { floorY: 560, ceilingY: 86 });
 });
+
+test('terrain keeps an offscreen predecessor until its interpolation segment passes the player', () => {
+  const terrain = new TerrainField();
+  terrain.enqueue([
+    { at: 0, floorY: 496, ceilingY: 86 },
+    { at: 1.125, floorY: 496, ceilingY: 86 },
+  ], -202, 480);
+  assert.equal(terrain.sample(292).floorY, 496);
+
+  terrain.update(0.016, 480);
+
+  assert.equal(terrain.sample(292).floorY, 496);
+});

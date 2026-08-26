@@ -4,6 +4,7 @@ import { createDefaultSave } from '../js/storage.js';
 import * as patternModule from '../js/patterns.js';
 import {
   breachSequence,
+  createPatternCatalog,
   equalizer,
   PATTERNS,
   PatternDirector,
@@ -72,18 +73,58 @@ test('opening catalog makes roughly one third of obstacles level two', () => {
   assert.ok(levelTwoRatio >= 0.25 && levelTwoRatio <= 0.35);
 });
 
-test('score unlocks visual, level-three, and breach motifs earlier', () => {
+test('score introduces advanced geometry between 1000 and 2200 points', () => {
   const patternsForScore = patternModule.patternsForScore ?? (() => []);
-  const at3000 = patternsForScore(3000);
+  const at999 = patternsForScore(999);
+  const at1000 = patternsForScore(1000);
+  const at1799 = patternsForScore(1799);
+  const at1800 = patternsForScore(1800);
+  const at2199 = patternsForScore(2199);
+  const at2200 = patternsForScore(2200);
+
+  assert.equal(at999.some((entry) => entry.id === 'd3-equalizer-a'), false);
+  assert.equal(at999.some((entry) => entry.id === 'd2-staircase-breach'), false);
+  assert.ok(at1000.some((entry) => entry.id === 'd3-equalizer-a'));
+  assert.ok(at1000.some((entry) => entry.id === 'd2-staircase-breach'));
+  assert.equal(at1799.some((entry) => entry.id === 'd3-equalizer-b'), false);
+  assert.ok(at1800.some((entry) => entry.id === 'd3-equalizer-b'));
+  assert.equal(at2199.some((entry) => entry.id === 'd4-breach-a'), false);
+  assert.ok(at2200.some((entry) => entry.id === 'd4-breach-a'));
+  assert.ok(patternsForScore(2400).length >= 8);
+});
+
+test('custom pattern factory can register a score-gated JavaScript level', () => {
+  const catalog = createPatternCatalog(({ pattern, polyominoRun, terrainFlow }) => [
+    pattern(
+      'custom-stair-gallery',
+      3,
+      4.5,
+      polyominoRun({
+        at: 0.5,
+        interval: 0.4,
+        shapes: ['I1', 'I2V', 'I3V'],
+        levels: [1, 2, 2],
+      }),
+      terrainFlow([{ duration: 1, floorOffset: -36 }]),
+      { unlockScore: 1200, family: 'custom' },
+    ),
+  ]);
+
+  const custom = catalog.find((entry) => entry.id === 'custom-stair-gallery');
+  assert.equal(custom.unlockScore, 1200);
+  assert.equal(custom.family, 'custom');
+  assert.deepEqual(custom.spawns.map((spawn) => spawn.shape), ['I1', 'I2V', 'I3V']);
+  assert.ok(Object.isFrozen(custom));
+  assert.ok(Object.isFrozen(custom.spawns));
+});
+
+test('score unlocks level-three obstacles at 4500 points', () => {
+  const patternsForScore = patternModule.patternsForScore ?? (() => []);
   const at4499 = patternsForScore(4499);
   const at4500 = patternsForScore(4500);
-  const at5000 = patternsForScore(5000);
 
-  assert.ok(at3000.some((entry) => entry.family === 'equalizer'));
-  assert.ok(at3000.some((entry) => entry.family === 'staircase'));
   assert.equal(at4499.some((entry) => entry.spawns.some((spawn) => spawn.level === 3)), false);
   assert.ok(at4500.some((entry) => entry.spawns.some((spawn) => spawn.level === 3)));
-  assert.ok(at5000.some((entry) => entry.family === 'breach'));
 });
 
 test('level three occupies about a tenth of the catalog when first unlocked', () => {
