@@ -1,6 +1,24 @@
 export const TUTORIAL_MESSAGE_SECONDS = 2.5;
 export const TUTORIAL_OBSERVE_SECONDS = 1.2;
 
+const TUTORIAL_DIAGRAMS = Object.freeze({
+  hierarchy: Object.freeze({
+    title: '장애물 레벨',
+    levels: Object.freeze([1, 2, 3]),
+    operators: Object.freeze(['<', '<']),
+  }),
+  bonus: Object.freeze({
+    title: '동일 레벨 파괴 보너스',
+    levels: Object.freeze([1, 1]),
+    operators: Object.freeze(['=']),
+    scoreLabel: '100 + 50% BONUS = 150',
+  }),
+});
+
+export function tutorialDiagramModel(kind) {
+  return TUTORIAL_DIAGRAMS[kind] ?? null;
+}
+
 const freezeStep = (step) => Object.freeze({
   ...step,
   spawn: step.spawn ? Object.freeze(step.spawn) : undefined,

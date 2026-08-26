@@ -9,7 +9,7 @@ import {
 import { PatternDirector } from './patterns.js';
 import { Player, isCuttable, resolveContact } from './player.js';
 import { drawCrate, HealPickup, Obstacle, Projectile, rectsOverlap } from './entities.js';
-import { TUTORIAL_STEPS } from './tutorial.js';
+import { tutorialDiagramModel, TUTORIAL_STEPS } from './tutorial.js';
 
 export function bufferIndicatorModel(player) {
   return {
@@ -558,6 +558,69 @@ export class Game {
       context.fillRect(particle.x, particle.y, 6, 6);
     }
     context.globalAlpha = 1;
+    if (this.state === 'tutorial' && this.tutorialStep?.diagram) this.drawTutorialDiagram(context);
+    context.restore();
+  }
+
+  drawTutorialDiagram(context) {
+    const model = tutorialDiagramModel(this.tutorialStep?.diagram);
+    if (!model) return;
+
+    const panel = { x: CONFIG.width / 2 - 360, y: 190, width: 720, height: 235 };
+    const crateSize = 82;
+    context.save();
+    context.fillStyle = 'rgba(4,15,25,.94)';
+    context.strokeStyle = '#75fff1';
+    context.lineWidth = 3;
+    context.shadowColor = '#2affd5';
+    context.shadowBlur = 20;
+    context.fillRect(panel.x, panel.y, panel.width, panel.height);
+    context.strokeRect(panel.x, panel.y, panel.width, panel.height);
+    context.shadowBlur = 0;
+    context.fillStyle = '#e7fffb';
+    context.font = '800 24px ui-monospace, monospace';
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.fillText(model.title, CONFIG.width / 2, panel.y + 30);
+
+    if (this.tutorialStep.diagram === 'hierarchy') {
+      const centers = [CONFIG.width / 2 - 205, CONFIG.width / 2, CONFIG.width / 2 + 205];
+      for (let index = 0; index < model.levels.length; index += 1) {
+        const centerX = centers[index];
+        drawCrate(context, {
+          x: centerX - crateSize / 2,
+          y: panel.y + 68,
+          size: crateSize,
+          level: model.levels[index],
+          alpha: 1,
+        });
+        context.fillStyle = '#ffffff';
+        context.font = '900 24px ui-monospace, monospace';
+        context.fillText(String(model.levels[index]), centerX, panel.y + 174);
+        if (index < model.operators.length) {
+          context.fillStyle = '#75fff1';
+          context.font = '900 42px ui-monospace, monospace';
+          context.fillText(model.operators[index], (centers[index] + centers[index + 1]) / 2, panel.y + 110);
+        }
+      }
+    } else {
+      const centers = [CONFIG.width / 2 - 120, CONFIG.width / 2 + 120];
+      for (let index = 0; index < model.levels.length; index += 1) {
+        drawCrate(context, {
+          x: centers[index] - crateSize / 2,
+          y: panel.y + 65,
+          size: crateSize,
+          level: model.levels[index],
+          alpha: 1,
+        });
+      }
+      context.fillStyle = '#75fff1';
+      context.font = '900 42px ui-monospace, monospace';
+      context.fillText(model.operators[0], CONFIG.width / 2, panel.y + 105);
+      context.fillStyle = '#ffdf75';
+      context.font = '900 24px ui-monospace, monospace';
+      context.fillText(model.scoreLabel, CONFIG.width / 2, panel.y + 190);
+    }
     context.restore();
   }
 

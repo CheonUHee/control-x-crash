@@ -173,6 +173,24 @@ test('jumping without first observing a failed release cannot skip the second pr
   assert.ok(game.tutorialRetryRemaining > 0);
 });
 
+test('addinfo remains visible for 2.5 seconds then completes the tutorial', () => {
+  const events = [];
+  const game = new Game({
+    canvas: fakeCanvas(),
+    save: createDefaultSave(),
+    autoLoop: false,
+    onEvent: (type) => events.push(type),
+  });
+  game.start({ firstRun: true });
+  game.tutorialStepIndex = 13;
+  game.startTutorialStep();
+  for (let frame = 0; frame < 49; frame += 1) game.step(0.05);
+  assert.equal(game.state, 'tutorial');
+  game.step(0.05);
+  assert.equal(game.state, 'running');
+  assert.ok(events.includes('tutorialComplete'));
+});
+
 test('space cuts the closest valid obstacle then releases a projectile', () => {
   const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
   game.start({ firstRun: false });
