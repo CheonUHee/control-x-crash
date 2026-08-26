@@ -19,6 +19,30 @@ test('repeat runs start scoring immediately without a warmup phase', () => {
   assert.ok(game.score > 0);
 });
 
+test('game samples terrain for the player and newly spawned obstacles', () => {
+  const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
+  game.start({ firstRun: false });
+  game.terrain.enqueue([
+    { at: 0, floorY: 530, ceilingY: 86 },
+    { at: 2000, floorY: 530, ceilingY: 86 },
+  ], 0, 1);
+  game.updateEntities(0, false);
+  assert.equal(game.player.bottom, 530);
+
+  game.currentPattern = {
+    id: 'terrain-test', difficulty: 1, duration: 1, safe: true, terrain: [],
+    spawns: [{ at: 0, kind: 'obstacle', level: 1, shape: 'O', placement: 'ground' }],
+  };
+  game.patternElapsed = 0;
+  game.spawnIndex = 0;
+  game.stepPattern(0);
+  assert.equal(game.obstacles[0].y + game.obstacles[0].height, 530);
+
+  game.start({ firstRun: false });
+  assert.deepEqual(game.terrain.nodes, []);
+  assert.equal(game.player.bottom, 560);
+});
+
 test('a missed tutorial instruction repeats the same stage', () => {
   const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
   game.start({ firstRun: true });

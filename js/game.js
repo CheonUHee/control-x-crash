@@ -10,6 +10,7 @@ import { PatternDirector } from './patterns.js';
 import { Player, isCuttable, resolveContact } from './player.js';
 import { drawCrate, HealPickup, Obstacle, Projectile, rectsOverlap } from './entities.js';
 import { sweepCompoundX } from './shapes.js';
+import { TerrainField } from './terrain.js';
 import { tutorialDiagramModel, TUTORIAL_STEPS } from './tutorial.js';
 
 export function bufferIndicatorModel(player) {
@@ -32,6 +33,7 @@ export class Game {
     this.onEvent = onEvent;
     this.autoLoop = autoLoop;
     this.patternDirector = new PatternDirector({ save });
+    this.terrain = new TerrainField();
     this.player = new Player({ hpLevel: save.hpLevel });
     this.state = 'title';
     this.obstacles = [];
@@ -61,6 +63,7 @@ export class Game {
     this.projectiles = [];
     this.heals = [];
     this.particles = [];
+    this.terrain.reset();
     this.score = 0;
     this.nextRecoveryScore = CONFIG.recoveryInterval;
     this.currentPattern = null;
@@ -311,6 +314,9 @@ export class Game {
       this.patternIndex += 1;
       this.patternElapsed = 0;
       this.spawnIndex = 0;
+      if (this.currentPattern.terrain?.length) {
+        this.terrain.enqueue(this.currentPattern.terrain, CONFIG.width, this.speed);
+      }
     }
     this.patternElapsed += delta;
     while (
@@ -318,8 +324,10 @@ export class Game {
       && this.patternElapsed >= this.currentPattern.spawns[this.spawnIndex].at
     ) {
       const spawn = this.currentPattern.spawns[this.spawnIndex];
-      if (spawn.kind === 'heal') this.heals.push(new HealPickup({ x: CONFIG.width + 80, y: CONFIG.groundY - 155 }));
-      else this.obstacles.push(Obstacle.fromSpawn(spawn));
+      const spawnX = CONFIG.width + 80;
+      const surfaces = this.terrain.sample(spawnX);
+      if (spawn.kind === 'heal') this.heals.push(new HealPickup({ x: spawnX, y: surfaces.floorY - 155 }));
+      else this.obstacles.push(Obstacle.fromSpawn(spawn, spawnX, surfaces));
       this.spawnIndex += 1;
     }
     if (this.patternElapsed >= this.currentPattern.duration) this.currentPattern = null;
@@ -335,7 +343,8 @@ export class Game {
 
   updateEntities(delta, scoringEnabled) {
     const speed = this.speed;
-    this.player.update(delta);
+    this.terrain.update(delta, speed);
+    this.player.update(delta, this.terrain.sample(this.player.centerX));
 
     for (const obstacle of this.obstacles) obstacle.update(delta, speed);
     for (const projectile of this.projectiles) projectile.update(delta);
@@ -662,23 +671,7 @@ export class Game {
     }
     context.globalAlpha = 1;
 
-    context.fillStyle = '#0a1826';
-    context.fillRect(0, CONFIG.groundY, CONFIG.width, CONFIG.height - CONFIG.groundY);
-    context.strokeStyle = 'rgba(75,216,255,.18)';
-    context.lineWidth = 2;
-    const floorOffset = (this.elapsed * this.speed) % 80;
-    for (let x = -floorOffset; x < CONFIG.width + 80; x += 80) {
-      context.beginPath();
-      context.moveTo(x, CONFIG.groundY);
-      context.lineTo(CONFIG.width / 2 + (x - CONFIG.width / 2) * 1.7, CONFIG.height);
-      context.stroke();
-    }
-    for (let y = CONFIG.groundY; y < CONFIG.height; y += 24) {
-      context.beginPath();
-      context.moveTo(0, y);
-      context.lineTo(CONFIG.width, y);
-      context.stroke();
-    }
+    this.terrain.draw(context);
   }
 
   drawPlayer(context) {

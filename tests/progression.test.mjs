@@ -101,6 +101,19 @@ test('jump clears one standard block but not a three-cell wall and lands quickly
   assert.ok(elapsed >= 0.56 && elapsed <= 0.61, `expected ~0.58s, got ${elapsed}`);
 });
 
+test('player follows a rising floor and stops at a ceiling without damage', () => {
+  const player = new Player({ hpLevel: 0 });
+  player.update(0.016, { floorY: 530, ceilingY: 86 });
+  assert.equal(player.bottom, 530);
+
+  player.requestJump();
+  for (let index = 0; index < 20; index += 1) {
+    player.update(0.01, { floorY: 530, ceilingY: 390 });
+  }
+  assert.ok(player.y >= 390);
+  assert.equal(player.hp, player.maxHp);
+});
+
 test('player damage starts invulnerability and cannot exceed max healing', () => {
   const player = new Player({ hpLevel: 0 });
   assert.equal(player.takeDamage(35), true);
