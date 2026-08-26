@@ -313,7 +313,7 @@ export class Game {
   stepPattern(delta) {
     if (!this.currentPattern) {
       if (!this.patternBatch.length || this.patternIndex >= this.patternBatch.length) {
-        this.patternBatch = this.patternDirector.nextBatch(this.difficulty.level);
+        this.patternBatch = this.patternDirector.nextBatch(this.score);
         this.patternIndex = 0;
       }
       this.currentPattern = this.patternBatch[this.patternIndex];
@@ -330,7 +330,7 @@ export class Game {
       && this.patternElapsed >= this.currentPattern.spawns[this.spawnIndex].at
     ) {
       const spawn = this.currentPattern.spawns[this.spawnIndex];
-      const spawnX = CONFIG.width + 80;
+      const spawnX = CONFIG.width + 80 + (Number(spawn.xOffset) || 0);
       const surfaces = this.terrain.sample(spawnX);
       if (spawn.kind === 'heal') this.heals.push(new HealPickup({ x: spawnX, y: surfaces.floorY - 155 }));
       else this.obstacles.push(Obstacle.fromSpawn(spawn, spawnX, surfaces));
