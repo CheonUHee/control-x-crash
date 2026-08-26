@@ -9,6 +9,8 @@ import {
 import { PatternDirector } from './patterns.js';
 import { Player, isCuttable, resolveContact } from './player.js';
 import { drawCrate, HealPickup, Obstacle, Projectile, rectsOverlap } from './entities.js';
+import { sweepCompoundX } from './shapes.js';
+import { TerrainField } from './terrain.js';
 import { tutorialDiagramModel, TUTORIAL_STEPS } from './tutorial.js';
 
 export function bufferIndicatorModel(player) {
@@ -21,6 +23,12 @@ export function bufferIndicatorModel(player) {
   };
 }
 
+export function clipPlayfield(context) {
+  context.beginPath();
+  context.rect(0, CONFIG.playTop, CONFIG.width, CONFIG.playBottom - CONFIG.playTop);
+  context.clip();
+}
+
 export class Game {
   constructor({ canvas, save, onEvent = () => {}, autoLoop = true }) {
     this.canvas = canvas;
@@ -31,6 +39,7 @@ export class Game {
     this.onEvent = onEvent;
     this.autoLoop = autoLoop;
     this.patternDirector = new PatternDirector({ save });
+    this.terrain = new TerrainField();
     this.player = new Player({ hpLevel: save.hpLevel });
     this.state = 'title';
     this.obstacles = [];
@@ -60,6 +69,7 @@ export class Game {
     this.projectiles = [];
     this.heals = [];
     this.particles = [];
+    this.terrain.reset();
     this.score = 0;
     this.nextRecoveryScore = CONFIG.recoveryInterval;
     this.currentPattern = null;
@@ -310,6 +320,9 @@ export class Game {
       this.patternIndex += 1;
       this.patternElapsed = 0;
       this.spawnIndex = 0;
+      if (this.currentPattern.terrain?.length) {
+        this.terrain.enqueue(this.currentPattern.terrain, CONFIG.width, this.speed);
+      }
     }
     this.patternElapsed += delta;
     while (
@@ -317,8 +330,10 @@ export class Game {
       && this.patternElapsed >= this.currentPattern.spawns[this.spawnIndex].at
     ) {
       const spawn = this.currentPattern.spawns[this.spawnIndex];
-      if (spawn.kind === 'heal') this.heals.push(new HealPickup({ x: CONFIG.width + 80, y: CONFIG.groundY - 155 }));
-      else this.obstacles.push(Obstacle.fromSpawn(spawn));
+      const spawnX = CONFIG.width + 80;
+      const surfaces = this.terrain.sample(spawnX);
+      if (spawn.kind === 'heal') this.heals.push(new HealPickup({ x: spawnX, y: surfaces.floorY - 155 }));
+      else this.obstacles.push(Obstacle.fromSpawn(spawn, spawnX, surfaces));
       this.spawnIndex += 1;
     }
     if (this.patternElapsed >= this.currentPattern.duration) this.currentPattern = null;
@@ -334,7 +349,8 @@ export class Game {
 
   updateEntities(delta, scoringEnabled) {
     const speed = this.speed;
-    this.player.update(delta);
+    this.terrain.update(delta, speed);
+    this.player.update(delta, this.terrain.sample(this.player.centerX));
 
     for (const obstacle of this.obstacles) obstacle.update(delta, speed);
     for (const projectile of this.projectiles) projectile.update(delta);
@@ -363,8 +379,13 @@ export class Game {
   resolveProjectileCollisions(scoringEnabled) {
     for (const projectile of this.projectiles) {
       if (projectile.dead) continue;
-      const target = this.obstacles.find((obstacle) => !obstacle.dead && rectsOverlap(projectile.rect, obstacle.rect));
-      if (!target) continue;
+      const contact = this.obstacles
+        .filter((obstacle) => !obstacle.dead)
+        .map((obstacle) => ({ obstacle, contact: sweepCompoundX(projectile, obstacle) }))
+        .filter((entry) => entry.contact)
+        .sort((a, b) => a.contact.time - b.contact.time)[0];
+      if (!contact) continue;
+      const target = contact.obstacle;
       const result = destroyScore(projectile.level, target.level);
       projectile.dead = true;
       if (result.destroyed) {
@@ -379,13 +400,16 @@ export class Game {
           && this.tutorialManualRelease
         ) this.completeTutorialStep();
       } else {
-        const failedX = target.x - projectile.width - CONFIG.failedReleaseGap;
+        const failedX = contact.contact.movingX - 0.001;
         this.obstacles.push(new Obstacle({
           x: failedX,
-          y: CONFIG.groundY - projectile.height,
+          y: projectile.y,
           width: projectile.width,
           height: projectile.height,
           level: projectile.level,
+          shapeId: projectile.shapeId,
+          cells: projectile.cells,
+          cellSize: projectile.cellSize,
           failedRelease: true,
         }));
         this.onEvent('sound', { name: 'fail' });
@@ -415,14 +439,18 @@ export class Game {
     const previousBottom = this.player.previousY + this.player.height;
     for (const obstacle of this.obstacles) {
       if (obstacle.dead || !rectsOverlap(this.player.rect, obstacle.rect)) continue;
-      const contact = resolveContact({
+      const cells = obstacle.collisionRects
+        .filter((cell) => rectsOverlap(this.player.rect, cell))
+        .sort((a, b) => a.y - b.y);
+      if (!cells.length) continue;
+      const landingCell = cells.find((cell) => resolveContact({
         descending: this.player.velocityY >= 0,
         previousBottom,
-        top: obstacle.y,
-        normalY: previousBottom <= obstacle.y + 8 ? -1 : 0,
-      });
-      if (contact === 'top') {
-        this.player.setGroundedOn(obstacle.y);
+        top: cell.y,
+        normalY: previousBottom <= cell.y + 8 ? -1 : 0,
+      }) === 'top');
+      if (landingCell) {
+        this.player.setGroundedOn(landingCell.y);
         continue;
       }
       if (this.state === 'tutorial') {
@@ -455,7 +483,7 @@ export class Game {
     const target = this.findCutTarget();
     if (!target) return 'miss';
     target.dead = true;
-    this.player.storedLevel = target.level;
+    this.player.storeObstacle(target);
     this.player.holdRemaining = this.state === 'tutorial' ? 3 : this.holdLimit;
     this.spawnParticles(target.x, target.y, '#75fff1', 8);
     this.onEvent('sound', { name: 'cut' });
@@ -475,17 +503,20 @@ export class Game {
   }
 
   releaseStored(automatic) {
-    const level = this.player.storedLevel;
-    if (level === null) return false;
-    this.projectiles.push(new Projectile({
+    const stored = this.player.clearStoredObstacle();
+    if (!stored) return false;
+    const projectile = new Projectile({
       x: this.player.right + 10,
-      y: this.player.centerY - CONFIG.obstacleSize / 2,
-      level,
+      y: 0,
+      level: stored.level,
       speed: this.speed * CONFIG.projectileSpeedFactor,
-    }));
-    this.player.storedLevel = null;
-    this.player.holdRemaining = 0;
-    this.onEvent('release', { level, automatic });
+      shapeId: stored.shapeId,
+      cells: stored.cells,
+      cellSize: stored.cellSize,
+    });
+    projectile.y = this.player.centerY - projectile.height / 2;
+    this.projectiles.push(projectile);
+    this.onEvent('release', { level: stored.level, automatic });
     this.onEvent('sound', { name: 'release' });
     if (automatic && this.state === 'tutorial' && this.tutorialStepId === 'save-countdown') {
       this.completeTutorialStep();
@@ -547,6 +578,9 @@ export class Game {
     this.screenShake = Math.max(0, this.screenShake - 0.016);
     const shake = this.screenShake > 0 ? Math.sin(this.elapsed * 90) * 8 * (this.screenShake / 0.32) : 0;
     context.save();
+    context.fillStyle = '#020306';
+    context.fillRect(0, 0, CONFIG.width, CONFIG.height);
+    clipPlayfield(context);
     context.translate(shake, 0);
     this.drawBackground(context);
     const target = this.player.storedLevel === null ? this.findCutTarget() : null;
@@ -646,23 +680,7 @@ export class Game {
     }
     context.globalAlpha = 1;
 
-    context.fillStyle = '#0a1826';
-    context.fillRect(0, CONFIG.groundY, CONFIG.width, CONFIG.height - CONFIG.groundY);
-    context.strokeStyle = 'rgba(75,216,255,.18)';
-    context.lineWidth = 2;
-    const floorOffset = (this.elapsed * this.speed) % 80;
-    for (let x = -floorOffset; x < CONFIG.width + 80; x += 80) {
-      context.beginPath();
-      context.moveTo(x, CONFIG.groundY);
-      context.lineTo(CONFIG.width / 2 + (x - CONFIG.width / 2) * 1.7, CONFIG.height);
-      context.stroke();
-    }
-    for (let y = CONFIG.groundY; y < CONFIG.height; y += 24) {
-      context.beginPath();
-      context.moveTo(0, y);
-      context.lineTo(CONFIG.width, y);
-      context.stroke();
-    }
+    this.terrain.draw(context);
   }
 
   drawPlayer(context) {

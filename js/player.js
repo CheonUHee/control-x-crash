@@ -33,12 +33,16 @@ export class Player {
     this.velocityY = 0;
     this.hp = this.maxHp;
     this.grounded = true;
+    this.groundedOnTerrain = true;
     this.sliding = false;
     this.slideHeld = false;
     this.coyoteRemaining = CONFIG.coyoteSeconds;
     this.jumpBufferRemaining = 0;
     this.invulnerableRemaining = 0;
     this.storedLevel = null;
+    this.storedShapeId = null;
+    this.storedCells = null;
+    this.storedCellSize = null;
     this.holdRemaining = 0;
   }
 
@@ -60,6 +64,7 @@ export class Player {
     this.y = top - this.height;
     this.velocityY = 0;
     this.grounded = true;
+    this.groundedOnTerrain = false;
     this.coyoteRemaining = CONFIG.coyoteSeconds;
   }
 
@@ -76,9 +81,35 @@ export class Player {
     return this.hp - before;
   }
 
-  update(deltaSeconds, floorY = CONFIG.groundY) {
+  storeObstacle(obstacle) {
+    this.storedLevel = obstacle.level;
+    this.storedShapeId = obstacle.shapeId ?? 'O';
+    this.storedCells = obstacle.cells?.map(([x, y]) => [x, y]) ?? null;
+    this.storedCellSize = obstacle.cellSize ?? CONFIG.obstacleCellSize;
+  }
+
+  clearStoredObstacle() {
+    if (this.storedLevel === null) return null;
+    const stored = {
+      level: this.storedLevel,
+      shapeId: this.storedShapeId ?? 'O',
+      cells: this.storedCells?.map(([x, y]) => [x, y]) ?? null,
+      cellSize: this.storedCellSize ?? CONFIG.obstacleCellSize,
+    };
+    this.storedLevel = null;
+    this.storedShapeId = null;
+    this.storedCells = null;
+    this.storedCellSize = null;
+    this.holdRemaining = 0;
+    return stored;
+  }
+
+  update(deltaSeconds, surfaces = CONFIG.groundY) {
     const delta = Math.max(0, Math.min(0.05, Number(deltaSeconds) || 0));
+    const floorY = typeof surfaces === 'number' ? surfaces : surfaces.floorY ?? CONFIG.groundY;
+    const ceilingY = typeof surfaces === 'number' ? CONFIG.playTop : surfaces.ceilingY ?? CONFIG.playTop;
     this.previousY = this.y;
+    if (this.grounded && this.groundedOnTerrain) this.y = floorY - this.height;
     this.invulnerableRemaining = Math.max(0, this.invulnerableRemaining - delta);
     this.jumpBufferRemaining = Math.max(0, this.jumpBufferRemaining - delta);
 
@@ -90,6 +121,7 @@ export class Player {
       const launchVelocity = -(4 * CONFIG.jumpHeight) / CONFIG.jumpDuration;
       this.velocityY = launchVelocity;
       this.grounded = false;
+      this.groundedOnTerrain = false;
       this.coyoteRemaining = 0;
       this.jumpBufferRemaining = 0;
       this.exitSlide();
@@ -99,13 +131,19 @@ export class Player {
     else if (!this.slideHeld) this.exitSlide();
 
     const gravity = (8 * CONFIG.jumpHeight) / (CONFIG.jumpDuration ** 2);
+    this.y += this.velocityY * delta + 0.5 * gravity * delta ** 2;
     this.velocityY += gravity * delta;
-    this.y += this.velocityY * delta;
+
+    if (this.y < ceilingY) {
+      this.y = ceilingY;
+      this.velocityY = Math.max(0, this.velocityY);
+    }
 
     if (this.bottom >= floorY) {
       this.y = floorY - this.height;
       this.velocityY = 0;
       this.grounded = true;
+      this.groundedOnTerrain = true;
     } else {
       this.grounded = false;
     }

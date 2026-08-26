@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDefaultSave } from '../js/storage.js';
-import { Game } from '../js/game.js';
+import { clipPlayfield, Game } from '../js/game.js';
 import * as gameModule from '../js/game.js';
 import { Obstacle, Projectile } from '../js/entities.js';
 
@@ -17,6 +17,43 @@ test('repeat runs start scoring immediately without a warmup phase', () => {
   assert.equal(game.state, 'running');
   game.step(0.05);
   assert.ok(game.score > 0);
+});
+
+test('playfield clip leaves symmetric letterbox bars outside the world', () => {
+  const calls = [];
+  const context = {
+    beginPath: () => calls.push(['beginPath']),
+    rect: (...args) => calls.push(['rect', ...args]),
+    clip: () => calls.push(['clip']),
+  };
+  clipPlayfield(context);
+  assert.deepEqual(calls, [
+    ['beginPath'], ['rect', 0, 86, 1280, 548], ['clip'],
+  ]);
+});
+
+test('game samples terrain for the player and newly spawned obstacles', () => {
+  const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
+  game.start({ firstRun: false });
+  game.terrain.enqueue([
+    { at: 0, floorY: 530, ceilingY: 86 },
+    { at: 2000, floorY: 530, ceilingY: 86 },
+  ], 0, 1);
+  game.updateEntities(0, false);
+  assert.equal(game.player.bottom, 530);
+
+  game.currentPattern = {
+    id: 'terrain-test', difficulty: 1, duration: 1, safe: true, terrain: [],
+    spawns: [{ at: 0, kind: 'obstacle', level: 1, shape: 'O', placement: 'ground' }],
+  };
+  game.patternElapsed = 0;
+  game.spawnIndex = 0;
+  game.stepPattern(0);
+  assert.equal(game.obstacles[0].y + game.obstacles[0].height, 530);
+
+  game.start({ firstRun: false });
+  assert.deepEqual(game.terrain.nodes, []);
+  assert.equal(game.player.bottom, 560);
 });
 
 test('a missed tutorial instruction repeats the same stage', () => {
@@ -207,6 +244,24 @@ test('space cuts the closest valid obstacle then releases a projectile', () => {
   assert.equal(game.projectiles.length, 1);
 });
 
+test('cut and release preserve the whole obstacle shape and level', () => {
+  const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
+  game.start({ firstRun: false });
+  game.state = 'running';
+  game.obstacles = [Obstacle.fromSpawn(
+    { level: 2, shape: 'PLUS', placement: 'ground' },
+    game.player.right + game.speed * 0.3,
+  )];
+
+  assert.equal(game.performAction(), 'cut');
+  assert.equal(game.player.storedLevel, 2);
+  assert.equal(game.player.storedShapeId, 'PLUS');
+  assert.equal(game.performAction(), 'release');
+  assert.equal(game.projectiles[0].shapeId, 'PLUS');
+  assert.equal(game.projectiles[0].collisionRects.length, 5);
+  assert.equal(game.projectiles[0].y + game.projectiles[0].height / 2, game.player.centerY);
+});
+
 test('automatic release happens when the visible hold timer expires', () => {
   const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
   game.start({ firstRun: false });
@@ -223,8 +278,9 @@ test('a weaker failed release preserves the field obstacle and stops beside the 
     const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
     game.start({ firstRun: false });
     game.state = 'running';
-    const target = new Obstacle({ x: collisionX, y: 522, width: 88, height: 88, level: 3 });
-    const projectile = new Projectile({ x: collisionX - 12, y: 522, level: 1, speed: 900 });
+    const target = new Obstacle({ x: collisionX, y: 472, width: 88, height: 88, level: 3 });
+    const projectile = new Projectile({ x: collisionX - 12, y: 472, level: 1, speed: 900 });
+    projectile.previousX = collisionX - projectile.width - 20;
     game.obstacles = [target];
     game.projectiles = [projectile];
 
@@ -233,9 +289,9 @@ test('a weaker failed release preserves the field obstacle and stops beside the 
     assert.equal(target.x, collisionX);
     const failedRelease = game.obstacles.find((entry) => entry.failedRelease);
     assert.ok(failedRelease);
-    assert.equal(failedRelease.right, target.x - 8);
+    assert.ok(Math.abs(failedRelease.right - target.x) < 0.01);
     assert.deepEqual([failedRelease.width, failedRelease.height], [88, 88]);
-    assert.equal(failedRelease.y + failedRelease.height, 610);
+    assert.equal(failedRelease.y + failedRelease.height, 560);
     assert.equal(target.y + target.height, failedRelease.y + failedRelease.height);
   }
 });
