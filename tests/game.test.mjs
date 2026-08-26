@@ -99,6 +99,39 @@ test('the save explanation freezes the stored timer then demonstrates automatic 
   assert.equal(game.tutorialStepId, 'object-intro');
 });
 
+test('the first object practice requires a manual level-one destruction', () => {
+  const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
+  game.start({ firstRun: true });
+  game.tutorialStepIndex = 7;
+  game.startTutorialStep();
+  const target = game.tutorialObstacle;
+  assert.equal(game.player.storedLevel, 1);
+  assert.equal(game.player.holdRemaining, 3);
+  game.step(0.05);
+  assert.equal(game.player.holdRemaining, 3);
+
+  assert.equal(game.performAction(), 'release');
+  game.projectiles[0].x = target.x;
+  game.projectiles[0].y = target.y;
+  game.resolveProjectileCollisions(false);
+  assert.equal(game.tutorialStepId, 'object-failure-rule');
+});
+
+test('missing the first object target retries only that practice', () => {
+  const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
+  game.start({ firstRun: true });
+  game.tutorialStepIndex = 7;
+  game.startTutorialStep();
+  assert.equal(game.performAction(), 'release');
+  game.projectiles[0].x = 1460;
+  game.step(0.05);
+  assert.ok(game.tutorialRetryRemaining > 0);
+  for (let frame = 0; frame < 16; frame += 1) game.step(0.05);
+  assert.equal(game.tutorialStepId, 'object-success-practice');
+  assert.equal(game.player.storedLevel, 1);
+  assert.equal(game.tutorialObstacle.level, 1);
+});
+
 test('space cuts the closest valid obstacle then releases a projectile', () => {
   const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
   game.start({ firstRun: false });

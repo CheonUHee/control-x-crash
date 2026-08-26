@@ -170,11 +170,27 @@ export class Game {
       this.tutorialObstacle = Obstacle.fromSpawn(step.spawn);
       this.obstacles.push(this.tutorialObstacle);
     }
+    if (step.kind === 'release-practice') {
+      this.player.storedLevel = step.storedLevel;
+      this.player.holdRemaining = 3;
+      this.tutorialObstacle = Obstacle.fromSpawn({ level: step.targetLevel, placement: 'ground' });
+      this.obstacles.push(this.tutorialObstacle);
+    }
     this.onEvent('tutorialPrompt', { text: step.prompt });
   }
 
   evaluateTutorialStep() {
-    if (this.tutorialRetryRemaining > 0 || this.tutorialStep?.kind !== 'instruction') return;
+    if (this.tutorialRetryRemaining > 0) return;
+    if (this.tutorialStep?.kind === 'release-practice') {
+      const targetInvalid = !this.tutorialObstacle
+        || this.tutorialObstacle.dead
+        || !this.obstacles.includes(this.tutorialObstacle);
+      const missedAfterRelease = this.tutorialManualRelease && this.projectiles.length === 0;
+      const targetPassed = this.tutorialObstacle?.right < this.player.x;
+      if (targetInvalid || missedAfterRelease || targetPassed) this.retryTutorialStep();
+      return;
+    }
+    if (this.tutorialStep?.kind !== 'instruction') return;
     if (!this.tutorialObstacle || this.tutorialObstacle.dead || !this.obstacles.includes(this.tutorialObstacle)) {
       this.retryTutorialStep();
       return;
@@ -322,6 +338,12 @@ export class Game {
         if (scoringEnabled) this.score += result.score;
         this.spawnParticles(target.x + target.width / 2, target.y + target.height / 2, '#75fff1', 12);
         this.onEvent('sound', { name: 'destroy' });
+        if (
+          this.state === 'tutorial'
+          && this.tutorialStepId === 'object-success-practice'
+          && target === this.tutorialObstacle
+          && this.tutorialManualRelease
+        ) this.completeTutorialStep();
       } else {
         const failedX = target.x - projectile.width - CONFIG.failedReleaseGap;
         this.obstacles.push(new Obstacle({
@@ -384,6 +406,9 @@ export class Game {
     if (!['tutorial', 'running'].includes(this.state)) return 'ignored';
     if (!this.isTutorialActionAllowed('space')) return 'ignored';
     if (this.player.storedLevel !== null) {
+      if (this.state === 'tutorial' && this.tutorialStep?.kind === 'release-practice') {
+        this.tutorialManualRelease = true;
+      }
       this.releaseStored(false);
       return 'release';
     }
