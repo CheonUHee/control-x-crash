@@ -49,69 +49,31 @@ test('a successful instructed action advances to the next tutorial stage', () =>
   assert.equal(game.tutorialStageId, 'slide');
 });
 
-test('cutting the tutorial target opens the release lesson with level rules', () => {
-  const prompts = [];
-  const game = new Game({
-    canvas: fakeCanvas(),
-    save: createDefaultSave(),
-    autoLoop: false,
-    onEvent: (type, payload) => {
-      if (type === 'tutorialPrompt') prompts.push(payload.text);
-    },
-  });
-  game.start({ firstRun: true });
-  game.tutorialStageIndex = 2;
-  game.startTutorialStage();
-  game.tutorialObstacle.x = game.player.right + game.speed * 0.3;
-
-  assert.equal(game.performAction(), 'cut');
-  assert.equal(game.tutorialStageId, 'release');
-  for (let frame = 0; frame < 12; frame += 1) game.step(0.05);
-
-  assert.equal(game.player.storedLevel, 2);
-  assert.equal(game.obstacles[0].level, 2);
-  assert.match(prompts.at(-1), /방출 LV ≥ 장애물 LV/);
-  assert.match(prompts.at(-1), /동일 LV: 점수 \+50%/);
-  assert.match(prompts.at(-1), /방출 LV < 장애물 LV/);
-});
-
-test('only a manual successful release completes the tutorial', () => {
-  const events = [];
-  const game = new Game({
-    canvas: fakeCanvas(),
-    save: createDefaultSave(),
-    autoLoop: false,
-    onEvent: (type) => events.push(type),
-  });
-  game.start({ firstRun: true });
-  game.tutorialStageIndex = 3;
-  game.player.storedLevel = 2;
-  game.player.holdRemaining = 3;
-  game.startTutorialStage();
-  const target = game.tutorialObstacle;
-
-  assert.equal(game.performAction(), 'release');
-  game.projectiles[0].x = target.x;
-  game.projectiles[0].y = target.y;
-  game.resolveProjectileCollisions(false);
-
-  assert.equal(game.state, 'running');
-  assert.ok(events.includes('tutorialComplete'));
-});
-
-test('automatic release restarts the cut lesson instead of completing the tutorial', () => {
+test('space cannot cut the jump or slide tutorial obstacles', () => {
   const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
   game.start({ firstRun: true });
-  game.tutorialStageIndex = 3;
-  game.player.storedLevel = 2;
-  game.player.holdRemaining = 0.01;
-  game.startTutorialStage();
+  game.tutorialObstacle.x = game.player.right + game.speed * 0.3;
+  assert.equal(game.performAction(), 'ignored');
+  assert.equal(game.obstacles.length, 1);
 
-  game.step(0.02);
+  game.tutorialStepIndex = 1;
+  game.startTutorialStep();
+  game.tutorialObstacle.x = game.player.right + game.speed * 0.3;
+  assert.equal(game.performAction(), 'ignored');
+  assert.equal(game.obstacles.length, 1);
+});
 
-  assert.equal(game.state, 'tutorial');
-  assert.equal(game.tutorialStageId, 'cut');
-  assert.equal(game.player.storedLevel, null);
+test('an unexpectedly removed instruction obstacle retries instead of stalling', () => {
+  const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
+  game.start({ firstRun: true });
+  const removed = game.tutorialObstacle;
+  removed.dead = true;
+  game.obstacles = [];
+  game.step(0.05);
+  assert.equal(game.tutorialStepId, 'jump');
+  assert.ok(game.tutorialRetryRemaining > 0);
+  for (let frame = 0; frame < 16; frame += 1) game.step(0.05);
+  assert.notEqual(game.tutorialObstacle, removed);
 });
 
 test('space cuts the closest valid obstacle then releases a projectile', () => {

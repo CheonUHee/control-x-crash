@@ -9,17 +9,7 @@ import {
 import { PatternDirector } from './patterns.js';
 import { Player, isCuttable, resolveContact } from './player.js';
 import { drawCrate, HealPickup, Obstacle, Projectile, rectsOverlap } from './entities.js';
-
-const TUTORIAL_STAGES = Object.freeze([
-  Object.freeze({ id: 'jump', prompt: '↑  점프로 장애물을 넘으세요', spawn: Object.freeze({ level: 1, placement: 'ground' }) }),
-  Object.freeze({ id: 'slide', prompt: '↓  누른 채 슬라이딩으로 통과하세요', spawn: Object.freeze({ level: 1, placement: 'overhead' }) }),
-  Object.freeze({ id: 'cut', prompt: 'SPACE  홀로그램 장애물을 잘라 저장하세요', spawn: Object.freeze({ level: 2, placement: 'ground' }) }),
-  Object.freeze({
-    id: 'release',
-    prompt: 'SPACE  저장한 상자를 방출하세요\n방출 LV ≥ 장애물 LV: 파괴 · 동일 LV: 점수 +50%\n방출 LV < 장애물 LV: 실패 후 장애물로 남음',
-    spawn: Object.freeze({ level: 2, placement: 'ground' }),
-  }),
-]);
+import { TUTORIAL_STEPS } from './tutorial.js';
 
 export function bufferIndicatorModel(player) {
   return {
@@ -60,7 +50,9 @@ export class Game {
   get difficulty() { return difficultyForScore(this.score); }
   get speed() { return CONFIG.baseSpeed * this.difficulty.speedFactor; }
   get holdLimit() { return holdSecondsForLevel(this.save.holdLevel) * this.difficulty.holdFactor; }
-  get tutorialStageId() { return TUTORIAL_STAGES[this.tutorialStageIndex]?.id ?? null; }
+  get tutorialStep() { return TUTORIAL_STEPS[this.tutorialStepIndex] ?? null; }
+  get tutorialStepId() { return this.tutorialStep?.id ?? null; }
+  get tutorialStageId() { return this.tutorialStep?.stageId ?? null; }
 
   start({ firstRun = !this.save.tutorialComplete } = {}) {
     this.player = new Player({ hpLevel: this.save.hpLevel });
@@ -76,7 +68,7 @@ export class Game {
     this.patternElapsed = 0;
     this.spawnIndex = 0;
     this.firstRun = Boolean(firstRun);
-    this.tutorialStageIndex = 0;
+    this.tutorialStepIndex = 0;
     this.tutorialRetryRemaining = 0;
     this.tutorialActionSeen = false;
     this.tutorialAttemptFailed = false;
@@ -84,7 +76,7 @@ export class Game {
     this.tutorialManualRelease = false;
     this.state = firstRun ? 'tutorial' : 'running';
     this.onEvent('state', { state: this.state });
-    if (firstRun) this.startTutorialStage();
+    if (firstRun) this.startTutorialStep();
     else this.onEvent('tutorialPrompt', { text: '' });
     if (this.autoLoop && this.rafId === null && typeof requestAnimationFrame === 'function') {
       this.lastTimestamp = null;
@@ -122,7 +114,7 @@ export class Game {
     if (this.state === 'tutorial') {
       this.stepTutorial(delta);
       this.updateEntities(delta, false);
-      this.evaluateTutorialStage();
+      this.evaluateTutorialStep();
       this.emitHud();
       return;
     }
@@ -139,42 +131,54 @@ export class Game {
     this.tutorialRetryRemaining = Math.max(0, this.tutorialRetryRemaining - delta);
     if (this.tutorialRetryRemaining <= 0.0001) {
       this.tutorialRetryRemaining = 0;
-      this.startTutorialStage();
+      this.startTutorialStep();
     }
   }
 
-  startTutorialStage() {
-    const stage = TUTORIAL_STAGES[this.tutorialStageIndex];
-    if (!stage) {
+  startTutorialStep() {
+    const step = this.tutorialStep;
+    if (!step) {
       this.finishTutorial();
       return;
     }
-    this.obstacles = [];
-    this.projectiles = [];
-    this.heals = [];
+    if (!step.preserveWorld) {
+      this.obstacles = [];
+      this.projectiles = [];
+      this.heals = [];
+    }
+    if (!step.preserveStored) {
+      this.player.storedLevel = null;
+      this.player.holdRemaining = 0;
+    }
     this.tutorialActionSeen = false;
     this.tutorialAttemptFailed = false;
     this.tutorialManualRelease = false;
-    this.tutorialObstacle = Obstacle.fromSpawn(stage.spawn);
-    this.obstacles.push(this.tutorialObstacle);
-    this.onEvent('tutorialPrompt', { text: stage.prompt });
+    this.tutorialObstacle = null;
+    if (step.spawn) {
+      this.tutorialObstacle = Obstacle.fromSpawn(step.spawn);
+      this.obstacles.push(this.tutorialObstacle);
+    }
+    this.onEvent('tutorialPrompt', { text: step.prompt });
   }
 
-  evaluateTutorialStage() {
-    if (this.tutorialRetryRemaining > 0 || !this.tutorialObstacle) return;
-    if (this.tutorialObstacle.right >= this.player.x) return;
-    if (['jump', 'slide'].includes(this.tutorialStageId)) {
-      if (this.tutorialActionSeen && !this.tutorialAttemptFailed) this.completeTutorialStage();
-      else this.retryTutorialStage();
+  evaluateTutorialStep() {
+    if (this.tutorialRetryRemaining > 0 || this.tutorialStep?.kind !== 'instruction') return;
+    if (!this.tutorialObstacle || this.tutorialObstacle.dead || !this.obstacles.includes(this.tutorialObstacle)) {
+      this.retryTutorialStep();
       return;
     }
-    if (this.tutorialStageId === 'release') this.restartTutorialCutSegment();
-    else this.retryTutorialStage();
+    if (this.tutorialObstacle.right >= this.player.x) return;
+    if (['jump', 'slide'].includes(this.tutorialStageId)) {
+      if (this.tutorialActionSeen && !this.tutorialAttemptFailed) this.completeTutorialStep();
+      else this.retryTutorialStep();
+      return;
+    }
+    this.retryTutorialStep();
   }
 
-  completeTutorialStage() {
-    this.tutorialStageIndex += 1;
-    if (this.tutorialStageIndex >= TUTORIAL_STAGES.length) {
+  completeTutorialStep() {
+    this.tutorialStepIndex += 1;
+    if (this.tutorialStepIndex >= TUTORIAL_STEPS.length) {
       this.finishTutorial();
       return;
     }
@@ -184,19 +188,13 @@ export class Game {
     this.projectiles = [];
   }
 
-  retryTutorialStage() {
+  retryTutorialStep(stepIndex = this.tutorialStepIndex) {
+    this.tutorialStepIndex = stepIndex;
     this.tutorialRetryRemaining = 0.6;
     this.tutorialObstacle = null;
     this.obstacles = [];
     this.projectiles = [];
     this.onEvent('tutorialPrompt', { text: '다시 시도합니다' });
-  }
-
-  restartTutorialCutSegment() {
-    this.tutorialStageIndex = 2;
-    this.player.storedLevel = null;
-    this.player.holdRemaining = 0;
-    this.retryTutorialStage();
   }
 
   finishTutorial() {
@@ -219,6 +217,14 @@ export class Game {
   setSlideHeld(held) {
     this.player.setSlideHeld(held);
     if (held && this.state === 'tutorial' && this.tutorialStageId === 'slide') this.tutorialActionSeen = true;
+  }
+
+  isTutorialActionAllowed(action) {
+    if (this.state !== 'tutorial') return true;
+    if (action === 'space') {
+      return ['cut', 'object-success-practice', 'object-failure-practice'].includes(this.tutorialStepId);
+    }
+    return true;
   }
 
   stepRunning(delta) {
@@ -302,12 +308,6 @@ export class Game {
         if (scoringEnabled) this.score += result.score;
         this.spawnParticles(target.x + target.width / 2, target.y + target.height / 2, '#75fff1', 12);
         this.onEvent('sound', { name: 'destroy' });
-        if (
-          this.state === 'tutorial'
-          && this.tutorialStageId === 'release'
-          && target === this.tutorialObstacle
-          && this.tutorialManualRelease
-        ) this.completeTutorialStage();
       } else {
         const failedX = target.x - projectile.width - CONFIG.failedReleaseGap;
         this.obstacles.push(new Obstacle({
@@ -319,7 +319,6 @@ export class Game {
           failedRelease: true,
         }));
         this.onEvent('sound', { name: 'fail' });
-        if (this.state === 'tutorial' && this.tutorialStageId === 'release') this.restartTutorialCutSegment();
       }
     }
   }
@@ -369,8 +368,8 @@ export class Game {
 
   performAction() {
     if (!['tutorial', 'running'].includes(this.state)) return 'ignored';
+    if (!this.isTutorialActionAllowed('space')) return 'ignored';
     if (this.player.storedLevel !== null) {
-      if (this.state === 'tutorial' && this.tutorialStageId === 'release') this.tutorialManualRelease = true;
       this.releaseStored(false);
       return 'release';
     }
@@ -383,7 +382,7 @@ export class Game {
     this.onEvent('sound', { name: 'cut' });
     this.onEvent('cut', { level: target.level });
     this.obstacles = this.obstacles.filter((entry) => !entry.dead);
-    if (this.state === 'tutorial' && this.tutorialStageId === 'cut') this.completeTutorialStage();
+    if (this.state === 'tutorial' && this.tutorialStageId === 'cut') this.completeTutorialStep();
     return 'cut';
   }
 
@@ -409,9 +408,6 @@ export class Game {
     this.player.holdRemaining = 0;
     this.onEvent('release', { level, automatic });
     this.onEvent('sound', { name: 'release' });
-    if (automatic && this.state === 'tutorial' && this.tutorialStageId === 'release') {
-      this.restartTutorialCutSegment();
-    }
     return true;
   }
 
