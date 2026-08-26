@@ -1,4 +1,5 @@
 import { CONFIG } from './config.js';
+import { createCustomPatterns } from './custom-patterns.js';
 
 const freezeEntries = (entries) => Object.freeze(entries.map((entry) => Object.freeze(entry)));
 
@@ -97,12 +98,12 @@ export function breachSequence({ at = 0.6, pairs = [] } = {}) {
 }
 
 const EARLY_UNLOCKS = Object.freeze({
-  'd3-equalizer-a': 3000,
-  'd3-equalizer-b': 3000,
-  'd2-staircase-breach': 3000,
+  'd3-equalizer-a': 1000,
+  'd2-staircase-breach': 1000,
+  'd3-equalizer-b': 1800,
+  'd4-breach-a': 2200,
   'd3-crossbeat': 4500,
   'd3-corridor': 4500,
-  'd4-breach-a': 5000,
   'd4-breach-b': 6000,
 });
 
@@ -115,11 +116,18 @@ function familyForId(id) {
   return 'basic';
 }
 
-const pattern = (id, difficulty, duration, spawns, terrain = terrainFlow()) => Object.freeze({
+const pattern = (
   id,
   difficulty,
-  unlockScore: EARLY_UNLOCKS[id] ?? CONFIG.difficulty[difficulty - 1].min,
-  family: familyForId(id),
+  duration,
+  spawns,
+  terrain = terrainFlow(),
+  { unlockScore, family } = {},
+) => Object.freeze({
+  id,
+  difficulty,
+  unlockScore: unlockScore ?? EARLY_UNLOCKS[id] ?? CONFIG.difficulty[difficulty - 1].min,
+  family: family ?? familyForId(id),
   duration,
   safe: true,
   terrain,
@@ -132,7 +140,7 @@ const breachPairs = Object.freeze([
   Object.freeze({ ammo: { shape: 'L', level: 3 }, target: { shape: 'PLUS', level: 3 } }),
 ]);
 
-export const PATTERNS = Object.freeze([
+const BUILT_IN_PATTERNS = Object.freeze([
   pattern('d1-blocks', 1, 4.2, polyominoRun({ shapes: ['O', 'I2H', 'O'], levels: [1, 2, 1], placements: ['ground', 'overhead'], interval: 1.05 })),
   pattern('d1-slope', 1, 4.4, polyominoRun({ shapes: ['I1', 'O', 'I2H'], levels: [1, 1, 2], interval: 0.95 }), terrainFlow([
     { duration: 0.8, floorOffset: -48 }, { duration: 1.2, floorOffset: -48 }, { duration: 0.8, floorOffset: 0 },
@@ -155,7 +163,7 @@ export const PATTERNS = Object.freeze([
     { duration: 0.8, floorOffset: -36 }, { duration: 1.0, floorOffset: -36 }, { duration: 0.8, floorOffset: 0 },
   ])),
   pattern('d3-crossbeat', 3, 4.5, polyominoRun({ shapes: ['PLUS', 'T', 'L', 'J', 'O'], levels: [1, 3, 3], placements: ['ground', 'overhead'], interval: 0.68 })),
-  pattern('d3-corridor', 3, 4.6, polyominoRun({ shapes: ['I2H', 'T', 'I2V', 'O', 'L'], levels: [3, 2, 3], placements: ['overhead', 'ground', 'ground'], interval: 0.66 }), terrainFlow([
+  pattern('d3-corridor', 3, 4.6, polyominoRun({ shapes: ['I2H', 'T', 'I2V', 'O', 'L'], levels: [3, 3, 3, 2], placements: ['overhead', 'ground', 'ground'], interval: 0.66 }), terrainFlow([
     { duration: 0.7, ceilingOffset: 82 }, { duration: 1.5, ceilingOffset: 82 }, { duration: 0.7, ceilingOffset: 0 },
   ])),
 
@@ -175,6 +183,25 @@ export const PATTERNS = Object.freeze([
     { duration: 0.8, floorOffset: -64 }, { duration: 1.0, floorOffset: -64, ceilingOffset: 64 }, { duration: 0.8, floorOffset: 0, ceilingOffset: 0 },
   ])),
 ]);
+
+const CUSTOM_PATTERN_TOOLS = Object.freeze({
+  pattern,
+  terrainFlow,
+  polyominoRun,
+  equalizer,
+  staircaseBreach,
+  breachSequence,
+});
+
+export function createPatternCatalog(customFactory = createCustomPatterns) {
+  const customPatterns = customFactory(CUSTOM_PATTERN_TOOLS);
+  if (!Array.isArray(customPatterns)) {
+    throw new TypeError('createCustomPatterns() must return an array.');
+  }
+  return Object.freeze([...BUILT_IN_PATTERNS, ...customPatterns]);
+}
+
+export const PATTERNS = createPatternCatalog();
 
 export function patternsForScore(score) {
   const safeScore = Math.max(0, Number(score) || 0);

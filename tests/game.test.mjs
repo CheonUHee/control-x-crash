@@ -4,6 +4,7 @@ import { createDefaultSave } from '../js/storage.js';
 import { clipPlayfield, Game } from '../js/game.js';
 import * as gameModule from '../js/game.js';
 import { Obstacle, Projectile } from '../js/entities.js';
+import { TUTORIAL_STEPS } from '../js/tutorial.js';
 
 const fakeCanvas = () => ({
   width: 1280,
@@ -231,22 +232,29 @@ test('jumping without first observing a failed release cannot skip the second pr
   assert.ok(game.tutorialRetryRemaining > 0);
 });
 
-test('addinfo remains visible for 2.5 seconds then completes the tutorial', () => {
-  const events = [];
-  const game = new Game({
-    canvas: fakeCanvas(),
-    save: createDefaultSave(),
-    autoLoop: false,
-    onEvent: (type) => events.push(type),
-  });
-  game.start({ firstRun: true });
-  game.tutorialStepIndex = 13;
-  game.startTutorialStep();
-  for (let frame = 0; frame < 49; frame += 1) game.step(0.05);
-  assert.equal(game.state, 'tutorial');
-  game.step(0.05);
-  assert.equal(game.state, 'running');
-  assert.ok(events.includes('tutorialComplete'));
+test('long tutorial rule cards remain visible for five seconds', () => {
+  const cases = [
+    ['object-success-rule', 'object-success-practice'],
+    ['object-failure-rule', 'object-recovery-rule'],
+    ['object-recovery-rule', 'object-failure-practice'],
+    ['addinfo', null],
+  ];
+
+  for (const [stepId, nextStepId] of cases) {
+    const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
+    game.start({ firstRun: true });
+    game.tutorialStepIndex = TUTORIAL_STEPS.findIndex((step) => step.id === stepId);
+    game.startTutorialStep();
+
+    for (let frame = 0; frame < 99; frame += 1) {
+      game.step(0.05);
+      assert.equal(game.tutorialStepId, stepId);
+    }
+    game.step(0.05);
+
+    if (nextStepId) assert.equal(game.tutorialStepId, nextStepId);
+    else assert.equal(game.state, 'running');
+  }
 });
 
 test('space cuts the closest valid obstacle then releases a projectile', () => {

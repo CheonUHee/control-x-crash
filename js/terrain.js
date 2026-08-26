@@ -33,7 +33,9 @@ export class TerrainField {
   update(deltaSeconds, worldSpeed) {
     const distance = Math.max(0, Number(deltaSeconds) || 0) * Math.max(0, Number(worldSpeed) || 0);
     for (const node of this.nodes) node.x -= distance;
-    this.nodes = this.nodes.filter((node) => node.x >= -200);
+    const firstRetainedIndex = this.nodes.findIndex((node) => node.x >= -200);
+    if (firstRetainedIndex < 0) this.nodes = [];
+    else if (firstRetainedIndex > 0) this.nodes = this.nodes.slice(firstRetainedIndex - 1);
   }
 
   sample(x) {
