@@ -76,6 +76,29 @@ test('an unexpectedly removed instruction obstacle retries instead of stalling',
   assert.notEqual(game.tutorialObstacle, removed);
 });
 
+test('the save explanation freezes the stored timer then demonstrates automatic release', () => {
+  const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
+  game.start({ firstRun: true });
+  game.tutorialStepIndex = 2;
+  game.startTutorialStep();
+  game.tutorialObstacle.x = game.player.right + game.speed * 0.3;
+  assert.equal(game.performAction(), 'cut');
+  assert.equal(game.tutorialStepId, 'save-explain');
+  assert.equal(game.player.holdRemaining, 3);
+
+  for (let frame = 0; frame < 49; frame += 1) game.step(0.05);
+  assert.equal(game.player.holdRemaining, 3);
+  game.step(0.05);
+  assert.equal(game.tutorialStepId, 'save-countdown');
+
+  for (let frame = 0; frame < 59; frame += 1) game.step(0.05);
+  assert.equal(game.player.storedLevel, 1);
+  game.step(0.05);
+  assert.equal(game.player.storedLevel, null);
+  assert.equal(game.projectiles.length, 1);
+  assert.equal(game.tutorialStepId, 'object-intro');
+});
+
 test('space cuts the closest valid obstacle then releases a projectile', () => {
   const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
   game.start({ firstRun: false });

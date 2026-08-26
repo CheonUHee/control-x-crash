@@ -12,7 +12,7 @@ export const TUTORIAL_STEPS = Object.freeze([
   { id: 'cut', stageId: 'cut', kind: 'instruction', prompt: 'SPACE 바를 눌러, 가장 가까운 장애물을 잘라 저장하세요', action: 'cut', spawn: { level: 1, placement: 'ground' } },
   { id: 'save-explain', stageId: 'save', kind: 'message', prompt: '장애물은 3초 동안 저장할 수 있으며, 제한 시간이 지나면 장애물이 앞으로 방출됩니다.', duration: TUTORIAL_MESSAGE_SECONDS, timer: 'frozen', preserveStored: true },
   { id: 'save-countdown', stageId: 'save', kind: 'auto-release', prompt: '장애물은 3초 동안 저장할 수 있으며, 제한 시간이 지나면 장애물이 앞으로 방출됩니다.', timer: 'running', preserveStored: true },
-  { id: 'object-intro', stageId: 'object', kind: 'message', prompt: '저장한 장애물은 방출하여 파괴할 수 있습니다.', duration: TUTORIAL_MESSAGE_SECONDS, diagram: 'hierarchy' },
+  { id: 'object-intro', stageId: 'object', kind: 'message', prompt: '저장한 장애물은 방출하여 파괴할 수 있습니다.', duration: TUTORIAL_MESSAGE_SECONDS, diagram: 'hierarchy', preserveWorld: true },
   { id: 'object-success-rule', stageId: 'object', kind: 'message', prompt: '이때, 부딪히는 장애물의 레벨과 방출하는 장애물의 레벨이 같거나 낮으면, 두 장애물은 파괴되고 점수를 획득합니다.', duration: TUTORIAL_MESSAGE_SECONDS, diagram: 'hierarchy' },
   { id: 'object-success-practice', stageId: 'object', kind: 'release-practice', prompt: '직접 시도해 보세요.', storedLevel: 1, targetLevel: 1, timer: 'frozen' },
   { id: 'object-failure-rule', stageId: 'object', kind: 'message', prompt: '반대로, 부딪히는 장애물의 레벨이 방출하는 장애물의 레벨보다 높으면, 장애물은 파괴되지 않고 앞에 쌓이게 됩니다.', duration: TUTORIAL_MESSAGE_SECONDS, diagram: 'hierarchy' },

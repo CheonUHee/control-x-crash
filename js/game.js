@@ -70,6 +70,7 @@ export class Game {
     this.firstRun = Boolean(firstRun);
     this.tutorialStepIndex = 0;
     this.tutorialRetryRemaining = 0;
+    this.tutorialElapsed = 0;
     this.tutorialActionSeen = false;
     this.tutorialAttemptFailed = false;
     this.tutorialObstacle = null;
@@ -112,7 +113,10 @@ export class Game {
 
     this.elapsed += delta;
     if (this.state === 'tutorial') {
-      this.stepTutorial(delta);
+      if (this.stepTutorial(delta)) {
+        this.emitHud();
+        return;
+      }
       this.updateEntities(delta, false);
       this.evaluateTutorialStep();
       this.emitHud();
@@ -127,12 +131,19 @@ export class Game {
   }
 
   stepTutorial(delta) {
-    if (this.tutorialRetryRemaining <= 0) return;
-    this.tutorialRetryRemaining = Math.max(0, this.tutorialRetryRemaining - delta);
-    if (this.tutorialRetryRemaining <= 0.0001) {
-      this.tutorialRetryRemaining = 0;
-      this.startTutorialStep();
+    if (this.tutorialRetryRemaining > 0) {
+      this.tutorialRetryRemaining = Math.max(0, this.tutorialRetryRemaining - delta);
+      if (this.tutorialRetryRemaining <= 0.0001) {
+        this.tutorialRetryRemaining = 0;
+        this.startTutorialStep();
+      }
+      return true;
     }
+    if (this.tutorialStep?.kind !== 'message') return false;
+    this.tutorialElapsed += delta;
+    if (this.tutorialElapsed + 0.0001 < this.tutorialStep.duration) return false;
+    this.completeTutorialStep();
+    return true;
   }
 
   startTutorialStep() {
@@ -153,6 +164,7 @@ export class Game {
     this.tutorialActionSeen = false;
     this.tutorialAttemptFailed = false;
     this.tutorialManualRelease = false;
+    this.tutorialElapsed = 0;
     this.tutorialObstacle = null;
     if (step.spawn) {
       this.tutorialObstacle = Obstacle.fromSpawn(step.spawn);
@@ -182,10 +194,8 @@ export class Game {
       this.finishTutorial();
       return;
     }
-    this.tutorialRetryRemaining = 0.6;
-    this.tutorialObstacle = null;
-    this.obstacles = [];
-    this.projectiles = [];
+    this.tutorialRetryRemaining = 0;
+    this.startTutorialStep();
   }
 
   retryTutorialStep(stepIndex = this.tutorialStepIndex) {
@@ -225,6 +235,10 @@ export class Game {
       return ['cut', 'object-success-practice', 'object-failure-practice'].includes(this.tutorialStepId);
     }
     return true;
+  }
+
+  isTutorialHoldTimerFrozen() {
+    return this.state === 'tutorial' && this.tutorialStep?.timer === 'frozen';
   }
 
   stepRunning(delta) {
@@ -285,9 +299,9 @@ export class Game {
     this.resolveHealCollisions();
     this.resolvePlayerCollisions();
 
-    if (this.player.storedLevel !== null) {
+    if (this.player.storedLevel !== null && !this.isTutorialHoldTimerFrozen()) {
       this.player.holdRemaining -= delta;
-      if (this.player.holdRemaining <= 0 && this.state !== 'gameOver') this.releaseStored(true);
+      if (this.player.holdRemaining <= 0.0001 && this.state !== 'gameOver') this.releaseStored(true);
     }
 
     this.obstacles = this.obstacles.filter((entry) => !entry.dead && entry.right > -120);
@@ -377,7 +391,7 @@ export class Game {
     if (!target) return 'miss';
     target.dead = true;
     this.player.storedLevel = target.level;
-    this.player.holdRemaining = this.holdLimit;
+    this.player.holdRemaining = this.state === 'tutorial' ? 3 : this.holdLimit;
     this.spawnParticles(target.x, target.y, '#75fff1', 8);
     this.onEvent('sound', { name: 'cut' });
     this.onEvent('cut', { level: target.level });
@@ -408,6 +422,9 @@ export class Game {
     this.player.holdRemaining = 0;
     this.onEvent('release', { level, automatic });
     this.onEvent('sound', { name: 'release' });
+    if (automatic && this.state === 'tutorial' && this.tutorialStepId === 'save-countdown') {
+      this.completeTutorialStep();
+    }
     return true;
   }
 
