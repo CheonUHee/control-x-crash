@@ -6,7 +6,6 @@ export const CONFIG = Object.freeze({
   baseSpeed: 480,
   obstacleSize: 88,
   overheadClearance: 66,
-  projectileSize: 64,
   failedReleaseGap: 8,
   jumpHeight: 170,
   jumpDuration: 0.82,

@@ -33,3 +33,8 @@ test('projectile advances and heal pickup reports its collision rectangle', () =
   const heal = new HealPickup({ x: 900, y: 430 });
   assert.deepEqual(heal.rect, { x: 900, y: 430, width: 42, height: 42 });
 });
+
+test('released crates preserve the field obstacle size', () => {
+  const projectile = new Projectile({ x: 300, y: 500, level: 3, speed: 810 });
+  assert.deepEqual([projectile.width, projectile.height], [88, 88]);
+});

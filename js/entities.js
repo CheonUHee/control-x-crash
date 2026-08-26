@@ -135,8 +135,8 @@ export class Projectile {
     this.y = y;
     this.level = level;
     this.speed = speed;
-    this.width = CONFIG.projectileSize;
-    this.height = CONFIG.projectileSize;
+    this.width = CONFIG.obstacleSize;
+    this.height = CONFIG.obstacleSize;
     this.dead = false;
   }
 

@@ -401,7 +401,7 @@ export class Game {
     if (level === null) return false;
     this.projectiles.push(new Projectile({
       x: this.player.right + 10,
-      y: this.player.centerY - CONFIG.projectileSize / 2,
+      y: this.player.centerY - CONFIG.obstacleSize / 2,
       level,
       speed: this.speed * CONFIG.projectileSpeedFactor,
     }));

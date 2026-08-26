@@ -155,6 +155,9 @@ test('a weaker failed release preserves the field obstacle and stops beside the 
     const failedRelease = game.obstacles.find((entry) => entry.failedRelease);
     assert.ok(failedRelease);
     assert.equal(failedRelease.right, target.x - 8);
+    assert.deepEqual([failedRelease.width, failedRelease.height], [88, 88]);
+    assert.equal(failedRelease.y + failedRelease.height, 610);
+    assert.equal(target.y + target.height, failedRelease.y + failedRelease.height);
   }
 });
 
