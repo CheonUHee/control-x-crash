@@ -207,6 +207,24 @@ test('space cuts the closest valid obstacle then releases a projectile', () => {
   assert.equal(game.projectiles.length, 1);
 });
 
+test('cut and release preserve the whole obstacle shape and level', () => {
+  const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
+  game.start({ firstRun: false });
+  game.state = 'running';
+  game.obstacles = [Obstacle.fromSpawn(
+    { level: 2, shape: 'PLUS', placement: 'ground' },
+    game.player.right + game.speed * 0.3,
+  )];
+
+  assert.equal(game.performAction(), 'cut');
+  assert.equal(game.player.storedLevel, 2);
+  assert.equal(game.player.storedShapeId, 'PLUS');
+  assert.equal(game.performAction(), 'release');
+  assert.equal(game.projectiles[0].shapeId, 'PLUS');
+  assert.equal(game.projectiles[0].collisionRects.length, 5);
+  assert.equal(game.projectiles[0].y + game.projectiles[0].height / 2, game.player.centerY);
+});
+
 test('automatic release happens when the visible hold timer expires', () => {
   const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
   game.start({ firstRun: false });
@@ -225,6 +243,7 @@ test('a weaker failed release preserves the field obstacle and stops beside the 
     game.state = 'running';
     const target = new Obstacle({ x: collisionX, y: 472, width: 88, height: 88, level: 3 });
     const projectile = new Projectile({ x: collisionX - 12, y: 472, level: 1, speed: 900 });
+    projectile.previousX = collisionX - projectile.width - 20;
     game.obstacles = [target];
     game.projectiles = [projectile];
 
@@ -233,7 +252,7 @@ test('a weaker failed release preserves the field obstacle and stops beside the 
     assert.equal(target.x, collisionX);
     const failedRelease = game.obstacles.find((entry) => entry.failedRelease);
     assert.ok(failedRelease);
-    assert.equal(failedRelease.right, target.x - 8);
+    assert.ok(Math.abs(failedRelease.right - target.x) < 0.01);
     assert.deepEqual([failedRelease.width, failedRelease.height], [88, 88]);
     assert.equal(failedRelease.y + failedRelease.height, 560);
     assert.equal(target.y + target.height, failedRelease.y + failedRelease.height);

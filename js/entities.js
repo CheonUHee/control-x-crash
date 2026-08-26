@@ -1,4 +1,5 @@
 import { CONFIG } from './config.js';
+import { entityCellRects, getShape, shapeBoundaryEdges } from './shapes.js';
 
 export function rectsOverlap(a, b) {
   return a.x < b.x + b.width
@@ -77,11 +78,30 @@ export function drawCrate(context, { x, y, size, level, alpha = 0.96 }) {
 }
 
 export class Obstacle {
-  constructor({ x, y, width, height, level = 1, placement = 'ground', failedRelease = false }) {
+  constructor({
+    x,
+    y,
+    width,
+    height,
+    level = 1,
+    placement = 'ground',
+    failedRelease = false,
+    shapeId = null,
+    cells = null,
+    cellSize = CONFIG.obstacleCellSize,
+  }) {
     this.x = x;
     this.y = y;
-    this.width = width;
-    this.height = height;
+    this.previousX = x;
+    this.shapeId = shapeId;
+    this.cells = cells ? cells.map(([cellX, cellY]) => [cellX, cellY]) : null;
+    this.cellSize = cellSize;
+    this.width = width ?? (this.cells
+      ? (Math.max(...this.cells.map(([cellX]) => cellX)) + 1) * this.cellSize
+      : CONFIG.obstacleSize);
+    this.height = height ?? (this.cells
+      ? (Math.max(...this.cells.map(([, cellY]) => cellY)) + 1) * this.cellSize
+      : CONFIG.obstacleSize);
     this.level = level;
     this.placement = placement;
     this.damage = CONFIG.damage[level];
@@ -89,32 +109,68 @@ export class Obstacle {
     this.dead = false;
   }
 
-  static fromSpawn(spawn, x = CONFIG.width + 80) {
-    const width = CONFIG.obstacleSize;
-    const height = CONFIG.obstacleSize;
+  static fromSpawn(spawn, x = CONFIG.width + 80, surfaces = null) {
+    const model = getShape(spawn.shape ?? 'O', spawn.cellSize);
+    const width = model.width;
+    const height = model.height;
     const placement = spawn.placement ?? 'ground';
+    const floorY = surfaces?.floorY ?? CONFIG.groundY;
+    const ceilingY = surfaces?.ceilingY ?? CONFIG.playTop;
     const y = placement === 'overhead'
-      ? CONFIG.groundY - CONFIG.overheadClearance - height
-      : CONFIG.groundY - height;
-    return new Obstacle({ x, y, width, height, level: spawn.level ?? 1, placement });
+      ? Math.max(ceilingY, floorY - CONFIG.overheadClearance - height)
+      : floorY - height;
+    return new Obstacle({
+      x,
+      y,
+      width,
+      height,
+      level: spawn.level ?? 1,
+      placement,
+      shapeId: model.id,
+      cells: model.cells,
+      cellSize: model.cellSize,
+    });
   }
 
   get rect() { return { x: this.x, y: this.y, width: this.width, height: this.height }; }
+  get collisionRects() { return entityCellRects(this); }
   get right() { return this.x + this.width; }
 
   update(deltaSeconds, worldSpeed) {
+    this.previousX = this.x;
     this.x -= worldSpeed * deltaSeconds;
   }
 
   draw(context, { targeted = false } = {}) {
     context.save();
-    drawCrate(context, {
-      x: this.x,
-      y: this.y,
-      size: Math.min(this.width, this.height),
-      level: this.level,
-      alpha: this.failedRelease ? 0.8 : 0.96,
-    });
+    if (this.cells) {
+      for (const cell of this.collisionRects) {
+        drawCrate(context, {
+          x: cell.x,
+          y: cell.y,
+          size: this.cellSize,
+          level: this.level,
+          alpha: this.failedRelease ? 0.8 : 0.96,
+        });
+      }
+      const style = LEVEL_STYLES[this.level] ?? LEVEL_STYLES[1];
+      context.strokeStyle = style.edge;
+      context.lineWidth = 3;
+      context.beginPath();
+      for (const edge of shapeBoundaryEdges(this)) {
+        context.moveTo(this.x + edge.x1, this.y + edge.y1);
+        context.lineTo(this.x + edge.x2, this.y + edge.y2);
+      }
+      context.stroke();
+    } else {
+      drawCrate(context, {
+        x: this.x,
+        y: this.y,
+        size: Math.min(this.width, this.height),
+        level: this.level,
+        alpha: this.failedRelease ? 0.8 : 0.96,
+      });
+    }
 
     if (targeted) {
       context.globalAlpha = 1;
@@ -130,19 +186,40 @@ export class Obstacle {
 }
 
 export class Projectile {
-  constructor({ x, y, level, speed }) {
+  constructor({
+    x,
+    y,
+    level,
+    speed,
+    shapeId = null,
+    cells = null,
+    cellSize = CONFIG.obstacleCellSize,
+  }) {
     this.x = x;
     this.y = y;
+    this.previousX = x;
     this.level = level;
     this.speed = speed;
-    this.width = CONFIG.obstacleSize;
-    this.height = CONFIG.obstacleSize;
+    const model = shapeId ? getShape(shapeId, cellSize) : null;
+    this.shapeId = model?.id ?? null;
+    this.cells = cells
+      ? cells.map(([cellX, cellY]) => [cellX, cellY])
+      : model?.cells.map(([cellX, cellY]) => [cellX, cellY]) ?? null;
+    this.cellSize = model?.cellSize ?? cellSize;
+    this.width = this.cells
+      ? (Math.max(...this.cells.map(([cellX]) => cellX)) + 1) * this.cellSize
+      : CONFIG.obstacleSize;
+    this.height = this.cells
+      ? (Math.max(...this.cells.map(([, cellY]) => cellY)) + 1) * this.cellSize
+      : CONFIG.obstacleSize;
     this.dead = false;
   }
 
   get rect() { return { x: this.x, y: this.y, width: this.width, height: this.height }; }
+  get collisionRects() { return entityCellRects(this); }
 
   update(deltaSeconds) {
+    this.previousX = this.x;
     this.x += this.speed * deltaSeconds;
   }
 
@@ -153,7 +230,13 @@ export class Projectile {
     trail.addColorStop(1, 'rgba(117,255,241,.65)');
     context.fillStyle = trail;
     context.fillRect(this.x - 110, this.y + this.height * 0.35, 115, this.height * 0.3);
-    drawCrate(context, { x: this.x, y: this.y, size: this.width, level: this.level, alpha: 0.9 });
+    if (this.cells) {
+      for (const cell of this.collisionRects) {
+        drawCrate(context, { x: cell.x, y: cell.y, size: this.cellSize, level: this.level, alpha: 0.9 });
+      }
+    } else {
+      drawCrate(context, { x: this.x, y: this.y, size: this.width, level: this.level, alpha: 0.9 });
+    }
     context.restore();
   }
 }

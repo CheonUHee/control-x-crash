@@ -39,6 +39,9 @@ export class Player {
     this.jumpBufferRemaining = 0;
     this.invulnerableRemaining = 0;
     this.storedLevel = null;
+    this.storedShapeId = null;
+    this.storedCells = null;
+    this.storedCellSize = null;
     this.holdRemaining = 0;
   }
 
@@ -74,6 +77,29 @@ export class Player {
     const before = this.hp;
     this.hp = Math.min(this.maxHp, this.hp + Math.max(0, Number(amount) || 0));
     return this.hp - before;
+  }
+
+  storeObstacle(obstacle) {
+    this.storedLevel = obstacle.level;
+    this.storedShapeId = obstacle.shapeId ?? 'O';
+    this.storedCells = obstacle.cells?.map(([x, y]) => [x, y]) ?? null;
+    this.storedCellSize = obstacle.cellSize ?? CONFIG.obstacleCellSize;
+  }
+
+  clearStoredObstacle() {
+    if (this.storedLevel === null) return null;
+    const stored = {
+      level: this.storedLevel,
+      shapeId: this.storedShapeId ?? 'O',
+      cells: this.storedCells?.map(([x, y]) => [x, y]) ?? null,
+      cellSize: this.storedCellSize ?? CONFIG.obstacleCellSize,
+    };
+    this.storedLevel = null;
+    this.storedShapeId = null;
+    this.storedCells = null;
+    this.storedCellSize = null;
+    this.holdRemaining = 0;
+    return stored;
   }
 
   update(deltaSeconds, floorY = CONFIG.groundY) {

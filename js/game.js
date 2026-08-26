@@ -9,6 +9,7 @@ import {
 import { PatternDirector } from './patterns.js';
 import { Player, isCuttable, resolveContact } from './player.js';
 import { drawCrate, HealPickup, Obstacle, Projectile, rectsOverlap } from './entities.js';
+import { sweepCompoundX } from './shapes.js';
 import { tutorialDiagramModel, TUTORIAL_STEPS } from './tutorial.js';
 
 export function bufferIndicatorModel(player) {
@@ -363,8 +364,13 @@ export class Game {
   resolveProjectileCollisions(scoringEnabled) {
     for (const projectile of this.projectiles) {
       if (projectile.dead) continue;
-      const target = this.obstacles.find((obstacle) => !obstacle.dead && rectsOverlap(projectile.rect, obstacle.rect));
-      if (!target) continue;
+      const contact = this.obstacles
+        .filter((obstacle) => !obstacle.dead)
+        .map((obstacle) => ({ obstacle, contact: sweepCompoundX(projectile, obstacle) }))
+        .filter((entry) => entry.contact)
+        .sort((a, b) => a.contact.time - b.contact.time)[0];
+      if (!contact) continue;
+      const target = contact.obstacle;
       const result = destroyScore(projectile.level, target.level);
       projectile.dead = true;
       if (result.destroyed) {
@@ -379,13 +385,16 @@ export class Game {
           && this.tutorialManualRelease
         ) this.completeTutorialStep();
       } else {
-        const failedX = target.x - projectile.width - CONFIG.failedReleaseGap;
+        const failedX = contact.contact.movingX - 0.001;
         this.obstacles.push(new Obstacle({
           x: failedX,
-          y: CONFIG.groundY - projectile.height,
+          y: projectile.y,
           width: projectile.width,
           height: projectile.height,
           level: projectile.level,
+          shapeId: projectile.shapeId,
+          cells: projectile.cells,
+          cellSize: projectile.cellSize,
           failedRelease: true,
         }));
         this.onEvent('sound', { name: 'fail' });
@@ -415,14 +424,18 @@ export class Game {
     const previousBottom = this.player.previousY + this.player.height;
     for (const obstacle of this.obstacles) {
       if (obstacle.dead || !rectsOverlap(this.player.rect, obstacle.rect)) continue;
-      const contact = resolveContact({
+      const cells = obstacle.collisionRects
+        .filter((cell) => rectsOverlap(this.player.rect, cell))
+        .sort((a, b) => a.y - b.y);
+      if (!cells.length) continue;
+      const landingCell = cells.find((cell) => resolveContact({
         descending: this.player.velocityY >= 0,
         previousBottom,
-        top: obstacle.y,
-        normalY: previousBottom <= obstacle.y + 8 ? -1 : 0,
-      });
-      if (contact === 'top') {
-        this.player.setGroundedOn(obstacle.y);
+        top: cell.y,
+        normalY: previousBottom <= cell.y + 8 ? -1 : 0,
+      }) === 'top');
+      if (landingCell) {
+        this.player.setGroundedOn(landingCell.y);
         continue;
       }
       if (this.state === 'tutorial') {
@@ -455,7 +468,7 @@ export class Game {
     const target = this.findCutTarget();
     if (!target) return 'miss';
     target.dead = true;
-    this.player.storedLevel = target.level;
+    this.player.storeObstacle(target);
     this.player.holdRemaining = this.state === 'tutorial' ? 3 : this.holdLimit;
     this.spawnParticles(target.x, target.y, '#75fff1', 8);
     this.onEvent('sound', { name: 'cut' });
@@ -475,17 +488,20 @@ export class Game {
   }
 
   releaseStored(automatic) {
-    const level = this.player.storedLevel;
-    if (level === null) return false;
-    this.projectiles.push(new Projectile({
+    const stored = this.player.clearStoredObstacle();
+    if (!stored) return false;
+    const projectile = new Projectile({
       x: this.player.right + 10,
-      y: this.player.centerY - CONFIG.obstacleSize / 2,
-      level,
+      y: 0,
+      level: stored.level,
       speed: this.speed * CONFIG.projectileSpeedFactor,
-    }));
-    this.player.storedLevel = null;
-    this.player.holdRemaining = 0;
-    this.onEvent('release', { level, automatic });
+      shapeId: stored.shapeId,
+      cells: stored.cells,
+      cellSize: stored.cellSize,
+    });
+    projectile.y = this.player.centerY - projectile.height / 2;
+    this.projectiles.push(projectile);
+    this.onEvent('release', { level: stored.level, automatic });
     this.onEvent('sound', { name: 'release' });
     if (automatic && this.state === 'tutorial' && this.tutorialStepId === 'save-countdown') {
       this.completeTutorialStep();
