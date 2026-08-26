@@ -113,7 +113,7 @@ export class Game {
       return;
     }
 
-    this.elapsed += delta;
+    if (!(this.state === 'tutorial' && this.tutorialWorldFrozen)) this.elapsed += delta;
     if (this.state === 'tutorial') {
       if (this.stepTutorial(delta)) {
         this.emitHud();
@@ -199,14 +199,14 @@ export class Game {
     if (this.tutorialRetryRemaining > 0) return;
     if (this.tutorialStep?.kind === 'jump-practice') {
       if (this.tutorialAttemptFailed) {
-        this.retryTutorialStep(10);
+        this.retryTutorialStep('object-failure-practice');
         return;
       }
       const passedAllObstacles = this.obstacles.length > 0
         && this.obstacles.every((obstacle) => obstacle.right < this.player.x);
       if (passedAllObstacles) {
         if (this.tutorialActionSeen) this.completeTutorialStep();
-        else this.retryTutorialStep(10);
+        else this.retryTutorialStep('object-failure-practice');
       }
       return;
     }
@@ -243,7 +243,9 @@ export class Game {
     this.startTutorialStep();
   }
 
-  retryTutorialStep(stepIndex = this.tutorialStepIndex) {
+  retryTutorialStep(stepId = this.tutorialStepId) {
+    const stepIndex = TUTORIAL_STEPS.findIndex((step) => step.id === stepId);
+    if (stepIndex < 0) return;
     this.tutorialStepIndex = stepIndex;
     this.tutorialRetryRemaining = 0.6;
     this.tutorialObstacle = null;

@@ -148,8 +148,10 @@ test('the second object practice freezes the stacked result before requiring a j
   assert.ok(stacked);
   assert.equal(game.tutorialStepId, 'object-observe');
   const frozenPositions = game.obstacles.map((entry) => entry.x);
+  const frozenElapsed = game.elapsed;
   for (let frame = 0; frame < 20; frame += 1) game.step(0.05);
   assert.deepEqual(game.obstacles.map((entry) => entry.x), frozenPositions);
+  assert.equal(game.elapsed, frozenElapsed);
   assert.equal(game.tutorialStepId, 'object-observe');
   for (let frame = 0; frame < 4; frame += 1) game.step(0.05);
   assert.equal(game.tutorialStepId, 'object-jump');
