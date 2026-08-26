@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDefaultSave } from '../js/storage.js';
-import { Game } from '../js/game.js';
+import { clipPlayfield, Game } from '../js/game.js';
 import * as gameModule from '../js/game.js';
 import { Obstacle, Projectile } from '../js/entities.js';
 
@@ -17,6 +17,19 @@ test('repeat runs start scoring immediately without a warmup phase', () => {
   assert.equal(game.state, 'running');
   game.step(0.05);
   assert.ok(game.score > 0);
+});
+
+test('playfield clip leaves symmetric letterbox bars outside the world', () => {
+  const calls = [];
+  const context = {
+    beginPath: () => calls.push(['beginPath']),
+    rect: (...args) => calls.push(['rect', ...args]),
+    clip: () => calls.push(['clip']),
+  };
+  clipPlayfield(context);
+  assert.deepEqual(calls, [
+    ['beginPath'], ['rect', 0, 86, 1280, 548], ['clip'],
+  ]);
 });
 
 test('game samples terrain for the player and newly spawned obstacles', () => {

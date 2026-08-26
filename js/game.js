@@ -23,6 +23,12 @@ export function bufferIndicatorModel(player) {
   };
 }
 
+export function clipPlayfield(context) {
+  context.beginPath();
+  context.rect(0, CONFIG.playTop, CONFIG.width, CONFIG.playBottom - CONFIG.playTop);
+  context.clip();
+}
+
 export class Game {
   constructor({ canvas, save, onEvent = () => {}, autoLoop = true }) {
     this.canvas = canvas;
@@ -572,6 +578,9 @@ export class Game {
     this.screenShake = Math.max(0, this.screenShake - 0.016);
     const shake = this.screenShake > 0 ? Math.sin(this.elapsed * 90) * 8 * (this.screenShake / 0.32) : 0;
     context.save();
+    context.fillStyle = '#020306';
+    context.fillRect(0, 0, CONFIG.width, CONFIG.height);
+    clipPlayfield(context);
     context.translate(shake, 0);
     this.drawBackground(context);
     const target = this.player.storedLevel === null ? this.findCutTarget() : null;
