@@ -11,13 +11,107 @@ const fakeCanvas = () => ({
   getContext: () => ({}),
 });
 
-test('repeat runs leave warmup and enter scoring play after nine seconds', () => {
+test('repeat runs start scoring immediately without a warmup phase', () => {
   const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
   game.start({ firstRun: false });
-  assert.equal(game.state, 'warmup');
-  for (let frame = 0; frame < 180; frame += 1) game.step(0.05);
   assert.equal(game.state, 'running');
-  assert.equal(game.score, 0);
+  game.step(0.05);
+  assert.ok(game.score > 0);
+});
+
+test('a missed tutorial instruction repeats the same stage', () => {
+  const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
+  game.start({ firstRun: true });
+
+  assert.equal(game.tutorialStageId, 'jump');
+  assert.equal(game.obstacles.length, 1);
+  const missedObstacle = game.obstacles[0];
+  missedObstacle.x = game.player.x - missedObstacle.width - 10;
+  game.step(0.05);
+
+  assert.equal(game.state, 'tutorial');
+  assert.equal(game.tutorialStageId, 'jump');
+  for (let frame = 0; frame < 16; frame += 1) game.step(0.05);
+  assert.equal(game.obstacles.length, 1);
+  assert.notEqual(game.obstacles[0], missedObstacle);
+});
+
+test('a successful instructed action advances to the next tutorial stage', () => {
+  const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
+  game.start({ firstRun: true });
+
+  assert.equal(typeof game.requestJump, 'function');
+  game.requestJump();
+  const obstacle = game.obstacles[0];
+  obstacle.x = game.player.x - obstacle.width - 10;
+  game.step(0.05);
+
+  assert.equal(game.tutorialStageId, 'slide');
+});
+
+test('cutting the tutorial target opens the release lesson with level rules', () => {
+  const prompts = [];
+  const game = new Game({
+    canvas: fakeCanvas(),
+    save: createDefaultSave(),
+    autoLoop: false,
+    onEvent: (type, payload) => {
+      if (type === 'tutorialPrompt') prompts.push(payload.text);
+    },
+  });
+  game.start({ firstRun: true });
+  game.tutorialStageIndex = 2;
+  game.startTutorialStage();
+  game.tutorialObstacle.x = game.player.right + game.speed * 0.3;
+
+  assert.equal(game.performAction(), 'cut');
+  assert.equal(game.tutorialStageId, 'release');
+  for (let frame = 0; frame < 12; frame += 1) game.step(0.05);
+
+  assert.equal(game.player.storedLevel, 2);
+  assert.equal(game.obstacles[0].level, 2);
+  assert.match(prompts.at(-1), /방출 LV ≥ 장애물 LV/);
+  assert.match(prompts.at(-1), /동일 LV: 점수 \+50%/);
+  assert.match(prompts.at(-1), /방출 LV < 장애물 LV/);
+});
+
+test('only a manual successful release completes the tutorial', () => {
+  const events = [];
+  const game = new Game({
+    canvas: fakeCanvas(),
+    save: createDefaultSave(),
+    autoLoop: false,
+    onEvent: (type) => events.push(type),
+  });
+  game.start({ firstRun: true });
+  game.tutorialStageIndex = 3;
+  game.player.storedLevel = 2;
+  game.player.holdRemaining = 3;
+  game.startTutorialStage();
+  const target = game.tutorialObstacle;
+
+  assert.equal(game.performAction(), 'release');
+  game.projectiles[0].x = target.x;
+  game.projectiles[0].y = target.y;
+  game.resolveProjectileCollisions(false);
+
+  assert.equal(game.state, 'running');
+  assert.ok(events.includes('tutorialComplete'));
+});
+
+test('automatic release restarts the cut lesson instead of completing the tutorial', () => {
+  const game = new Game({ canvas: fakeCanvas(), save: createDefaultSave(), autoLoop: false });
+  game.start({ firstRun: true });
+  game.tutorialStageIndex = 3;
+  game.player.storedLevel = 2;
+  game.player.holdRemaining = 0.01;
+  game.startTutorialStage();
+
+  game.step(0.02);
+
+  assert.equal(game.state, 'tutorial');
+  assert.equal(game.tutorialStageId, 'cut');
+  assert.equal(game.player.storedLevel, null);
 });
 
 test('space cuts the closest valid obstacle then releases a projectile', () => {

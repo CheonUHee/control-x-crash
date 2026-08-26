@@ -10,18 +10,15 @@ import { PatternDirector } from './patterns.js';
 import { Player, isCuttable, resolveContact } from './player.js';
 import { drawCrate, HealPickup, Obstacle, Projectile, rectsOverlap } from './entities.js';
 
-const INTRO_FIRST = Object.freeze([
-  { at: 2.0, prompt: '↑  점프', spawn: { level: 1, placement: 'ground', width: 70, height: 86 } },
-  { at: 5.2, prompt: '↓  슬라이딩', spawn: { level: 1, placement: 'overhead', width: 130, height: 72 } },
-  { at: 8.2, prompt: 'SPACE  잘라내기', spawn: { level: 2, placement: 'ground', width: 74, height: 96 } },
-  { at: 11.4, prompt: 'SPACE  방출', spawn: { level: 1, placement: 'ground', width: 74, height: 88 } },
-  { at: 15.2, prompt: '타이머가 0이면 자동 방출', spawn: { level: 2, placement: 'ground', width: 78, height: 98 } },
-]);
-
-const INTRO_REPEAT = Object.freeze([
-  { at: 1.2, spawn: { level: 1, placement: 'ground', width: 68, height: 84 } },
-  { at: 3.8, spawn: { level: 1, placement: 'overhead', width: 120, height: 72 } },
-  { at: 6.5, spawn: { level: 2, placement: 'ground', width: 74, height: 94 } },
+const TUTORIAL_STAGES = Object.freeze([
+  Object.freeze({ id: 'jump', prompt: '↑  점프로 장애물을 넘으세요', spawn: Object.freeze({ level: 1, placement: 'ground' }) }),
+  Object.freeze({ id: 'slide', prompt: '↓  누른 채 슬라이딩으로 통과하세요', spawn: Object.freeze({ level: 1, placement: 'overhead' }) }),
+  Object.freeze({ id: 'cut', prompt: 'SPACE  홀로그램 장애물을 잘라 저장하세요', spawn: Object.freeze({ level: 2, placement: 'ground' }) }),
+  Object.freeze({
+    id: 'release',
+    prompt: 'SPACE  저장한 상자를 방출하세요\n방출 LV ≥ 장애물 LV: 파괴 · 동일 LV: 점수 +50%\n방출 LV < 장애물 LV: 실패 후 장애물로 남음',
+    spawn: Object.freeze({ level: 2, placement: 'ground' }),
+  }),
 ]);
 
 export function bufferIndicatorModel(player) {
@@ -63,6 +60,7 @@ export class Game {
   get difficulty() { return difficultyForScore(this.score); }
   get speed() { return CONFIG.baseSpeed * this.difficulty.speedFactor; }
   get holdLimit() { return holdSecondsForLevel(this.save.holdLevel) * this.difficulty.holdFactor; }
+  get tutorialStageId() { return TUTORIAL_STAGES[this.tutorialStageIndex]?.id ?? null; }
 
   start({ firstRun = !this.save.tutorialComplete } = {}) {
     this.player = new Player({ hpLevel: this.save.hpLevel });
@@ -77,12 +75,17 @@ export class Game {
     this.patternIndex = 0;
     this.patternElapsed = 0;
     this.spawnIndex = 0;
-    this.phaseElapsed = 0;
     this.firstRun = Boolean(firstRun);
-    this.state = firstRun ? 'tutorial' : 'warmup';
-    this.phaseRemaining = firstRun ? 20 : 9;
+    this.tutorialStageIndex = 0;
+    this.tutorialRetryRemaining = 0;
+    this.tutorialActionSeen = false;
+    this.tutorialAttemptFailed = false;
+    this.tutorialObstacle = null;
+    this.tutorialManualRelease = false;
+    this.state = firstRun ? 'tutorial' : 'running';
     this.onEvent('state', { state: this.state });
-    this.onEvent('tutorialPrompt', { text: firstRun ? '탈출 프로토콜을 시작합니다' : '시스템 동기화 중' });
+    if (firstRun) this.startTutorialStage();
+    else this.onEvent('tutorialPrompt', { text: '' });
     if (this.autoLoop && this.rafId === null && typeof requestAnimationFrame === 'function') {
       this.lastTimestamp = null;
       this.rafId = requestAnimationFrame(this.loop);
@@ -116,9 +119,10 @@ export class Game {
     }
 
     this.elapsed += delta;
-    if (this.state === 'tutorial' || this.state === 'warmup') {
-      this.stepIntro(delta);
+    if (this.state === 'tutorial') {
+      this.stepTutorial(delta);
       this.updateEntities(delta, false);
+      this.evaluateTutorialStage();
       this.emitHud();
       return;
     }
@@ -130,27 +134,91 @@ export class Game {
     }
   }
 
-  stepIntro(delta) {
-    this.phaseRemaining -= delta;
-    this.phaseElapsed += delta;
-    const sequence = this.firstRun ? INTRO_FIRST : INTRO_REPEAT;
-    while (this.spawnIndex < sequence.length && this.phaseElapsed >= sequence[this.spawnIndex].at) {
-      const entry = sequence[this.spawnIndex];
-      this.obstacles.push(Obstacle.fromSpawn(entry.spawn));
-      if (entry.prompt) this.onEvent('tutorialPrompt', { text: entry.prompt });
-      this.spawnIndex += 1;
+  stepTutorial(delta) {
+    if (this.tutorialRetryRemaining <= 0) return;
+    this.tutorialRetryRemaining = Math.max(0, this.tutorialRetryRemaining - delta);
+    if (this.tutorialRetryRemaining <= 0.0001) {
+      this.tutorialRetryRemaining = 0;
+      this.startTutorialStage();
     }
-    if (this.phaseRemaining <= 0.0001) {
-      this.state = 'running';
-      this.score = 0;
-      this.obstacles = [];
-      this.projectiles = [];
-      this.heals = [];
-      this.player.reset();
-      this.onEvent('tutorialPrompt', { text: '' });
-      this.onEvent('state', { state: 'running' });
-      if (this.firstRun) this.onEvent('tutorialComplete', {});
+  }
+
+  startTutorialStage() {
+    const stage = TUTORIAL_STAGES[this.tutorialStageIndex];
+    if (!stage) {
+      this.finishTutorial();
+      return;
     }
+    this.obstacles = [];
+    this.projectiles = [];
+    this.heals = [];
+    this.tutorialActionSeen = false;
+    this.tutorialAttemptFailed = false;
+    this.tutorialManualRelease = false;
+    this.tutorialObstacle = Obstacle.fromSpawn(stage.spawn);
+    this.obstacles.push(this.tutorialObstacle);
+    this.onEvent('tutorialPrompt', { text: stage.prompt });
+  }
+
+  evaluateTutorialStage() {
+    if (this.tutorialRetryRemaining > 0 || !this.tutorialObstacle) return;
+    if (this.tutorialObstacle.right >= this.player.x) return;
+    if (['jump', 'slide'].includes(this.tutorialStageId)) {
+      if (this.tutorialActionSeen && !this.tutorialAttemptFailed) this.completeTutorialStage();
+      else this.retryTutorialStage();
+      return;
+    }
+    if (this.tutorialStageId === 'release') this.restartTutorialCutSegment();
+    else this.retryTutorialStage();
+  }
+
+  completeTutorialStage() {
+    this.tutorialStageIndex += 1;
+    if (this.tutorialStageIndex >= TUTORIAL_STAGES.length) {
+      this.finishTutorial();
+      return;
+    }
+    this.tutorialRetryRemaining = 0.6;
+    this.tutorialObstacle = null;
+    this.obstacles = [];
+    this.projectiles = [];
+  }
+
+  retryTutorialStage() {
+    this.tutorialRetryRemaining = 0.6;
+    this.tutorialObstacle = null;
+    this.obstacles = [];
+    this.projectiles = [];
+    this.onEvent('tutorialPrompt', { text: '다시 시도합니다' });
+  }
+
+  restartTutorialCutSegment() {
+    this.tutorialStageIndex = 2;
+    this.player.storedLevel = null;
+    this.player.holdRemaining = 0;
+    this.retryTutorialStage();
+  }
+
+  finishTutorial() {
+    this.state = 'running';
+    this.score = 0;
+    this.obstacles = [];
+    this.projectiles = [];
+    this.heals = [];
+    this.player.reset();
+    this.onEvent('tutorialPrompt', { text: '' });
+    this.onEvent('state', { state: 'running' });
+    this.onEvent('tutorialComplete', {});
+  }
+
+  requestJump() {
+    this.player.requestJump();
+    if (this.state === 'tutorial' && this.tutorialStageId === 'jump') this.tutorialActionSeen = true;
+  }
+
+  setSlideHeld(held) {
+    this.player.setSlideHeld(held);
+    if (held && this.state === 'tutorial' && this.tutorialStageId === 'slide') this.tutorialActionSeen = true;
   }
 
   stepRunning(delta) {
@@ -234,6 +302,12 @@ export class Game {
         if (scoringEnabled) this.score += result.score;
         this.spawnParticles(target.x + target.width / 2, target.y + target.height / 2, '#75fff1', 12);
         this.onEvent('sound', { name: 'destroy' });
+        if (
+          this.state === 'tutorial'
+          && this.tutorialStageId === 'release'
+          && target === this.tutorialObstacle
+          && this.tutorialManualRelease
+        ) this.completeTutorialStage();
       } else {
         const failedX = target.x - projectile.width - CONFIG.failedReleaseGap;
         this.obstacles.push(new Obstacle({
@@ -245,6 +319,7 @@ export class Game {
           failedRelease: true,
         }));
         this.onEvent('sound', { name: 'fail' });
+        if (this.state === 'tutorial' && this.tutorialStageId === 'release') this.restartTutorialCutSegment();
       }
     }
   }
@@ -275,7 +350,10 @@ export class Game {
         this.player.setGroundedOn(obstacle.y);
         continue;
       }
-      if (this.state === 'tutorial') continue;
+      if (this.state === 'tutorial') {
+        this.tutorialAttemptFailed = true;
+        continue;
+      }
       if (this.player.takeDamage(obstacle.damage)) {
         this.screenShake = this.save.settings.screenShake ? 0.32 : 0;
         this.spawnParticles(this.player.centerX, this.player.centerY, '#ff557a', 9);
@@ -290,8 +368,9 @@ export class Game {
   }
 
   performAction() {
-    if (!['tutorial', 'warmup', 'running'].includes(this.state)) return 'ignored';
+    if (!['tutorial', 'running'].includes(this.state)) return 'ignored';
     if (this.player.storedLevel !== null) {
+      if (this.state === 'tutorial' && this.tutorialStageId === 'release') this.tutorialManualRelease = true;
       this.releaseStored(false);
       return 'release';
     }
@@ -304,6 +383,7 @@ export class Game {
     this.onEvent('sound', { name: 'cut' });
     this.onEvent('cut', { level: target.level });
     this.obstacles = this.obstacles.filter((entry) => !entry.dead);
+    if (this.state === 'tutorial' && this.tutorialStageId === 'cut') this.completeTutorialStage();
     return 'cut';
   }
 
@@ -329,11 +409,14 @@ export class Game {
     this.player.holdRemaining = 0;
     this.onEvent('release', { level, automatic });
     this.onEvent('sound', { name: 'release' });
+    if (automatic && this.state === 'tutorial' && this.tutorialStageId === 'release') {
+      this.restartTutorialCutSegment();
+    }
     return true;
   }
 
   pause() {
-    if (!['tutorial', 'warmup', 'running'].includes(this.state)) return;
+    if (!['tutorial', 'running'].includes(this.state)) return;
     this.stateBeforePause = this.state;
     this.state = 'paused';
     this.onEvent('state', { state: 'paused' });

@@ -12,7 +12,7 @@ const game = new Game({
   onEvent: (type, payload) => ui.handleGameEvent(type, payload),
 });
 
-const isPlaying = () => ['tutorial', 'warmup', 'running', 'paused', 'resumeCountdown'].includes(game.state);
+const isPlaying = () => ['tutorial', 'running', 'paused', 'resumeCountdown'].includes(game.state);
 
 ui.setActions({
   start: () => {
@@ -33,10 +33,10 @@ document.addEventListener('keydown', (event) => {
   if (['ArrowUp', 'ArrowDown', 'Space'].includes(event.code)) event.preventDefault();
   if (event.repeat) return;
   if (event.code === 'ArrowUp') {
-    game.player.requestJump();
+    game.requestJump();
     audio.play('jump');
   }
-  if (event.code === 'ArrowDown') game.player.setSlideHeld(true);
+  if (event.code === 'ArrowDown') game.setSlideHeld(true);
   if (event.code === 'Space') game.performAction();
   if (event.code === 'Escape' || event.code === 'KeyP') {
     if (game.state === 'paused') game.resumeCountdown();
@@ -45,11 +45,11 @@ document.addEventListener('keydown', (event) => {
 });
 
 document.addEventListener('keyup', (event) => {
-  if (event.code === 'ArrowDown') game.player.setSlideHeld(false);
+  if (event.code === 'ArrowDown') game.setSlideHeld(false);
 });
 
 const pauseForLostFocus = () => {
-  if (['tutorial', 'warmup', 'running'].includes(game.state)) game.pause();
+  if (['tutorial', 'running'].includes(game.state)) game.pause();
 };
 
 document.addEventListener('visibilitychange', () => {

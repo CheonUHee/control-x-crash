@@ -73,8 +73,8 @@ h3 { margin-bottom: 8px; font-size: 28px; }
 .scan-card strong { color: var(--cyan); }
 @keyframes rotate-ring { to { transform: rotate(360deg); } }
 
-.game-screen { flex-direction: column; justify-content: center; align-items: center; padding: 24px 0; }
-.game-frame { width: min(100%, 1280px); aspect-ratio: 16/9; position: relative; overflow: hidden; border: 1px solid rgba(117,255,241,.3); border-radius: 10px; background: #07111f; box-shadow: var(--shadow), 0 0 50px rgba(75,216,255,.08); }
+.game-screen { flex-direction: column; justify-content: center; align-items: center; padding: 12px 0; }
+.game-frame { width: min(100%, 1024px); aspect-ratio: 16/9; position: relative; overflow: hidden; border: 1px solid rgba(117,255,241,.3); border-radius: 10px; background: #07111f; box-shadow: var(--shadow), 0 0 50px rgba(75,216,255,.08); }
 canvas { display: block; width: 100%; height: 100%; }
 .hud { position: absolute; left: 18px; right: 18px; top: 16px; display: flex; align-items: flex-start; gap: 10px; pointer-events: none; }
 .hud-block { min-width: 115px; padding: 10px 13px; border-left: 2px solid var(--cyan); background: linear-gradient(90deg,rgba(4,15,25,.86),rgba(4,15,25,.25)); backdrop-filter: blur(5px); display: grid; gap: 2px; }
@@ -84,7 +84,7 @@ canvas { display: block; width: 100%; height: 100%; }
 .hp-track { width: 190px; height: 8px; margin: 5px 0; overflow: hidden; background: rgba(255,255,255,.12); }
 .hp-track i { display: block; width: 100%; height: 100%; background: linear-gradient(90deg,var(--danger),var(--amber),var(--cyan)); transition: width .2s ease; }
 .pause-button { position: absolute; right: 16px; bottom: 16px; width: 44px; height: 44px; border: 1px solid rgba(255,255,255,.25); color: var(--text); background: rgba(4,15,25,.72); cursor: pointer; }
-.tutorial-prompt { position: absolute; left: 50%; bottom: 12%; transform: translateX(-50%); min-width: 280px; padding: 14px 20px; border: 1px solid var(--cyan); color: var(--text); background: rgba(4,15,25,.86); text-align: center; font-weight: 800; letter-spacing: .08em; opacity: 0; transition: opacity .2s; }
+.tutorial-prompt { position: absolute; left: 50%; bottom: 8%; transform: translateX(-50%); width: min(720px,82%); padding: 14px 20px; border: 1px solid var(--cyan); color: var(--text); background: rgba(4,15,25,.9); text-align: center; white-space: pre-line; font-weight: 800; line-height: 1.55; letter-spacing: .04em; opacity: 0; transition: opacity .2s; }
 .tutorial-prompt:not(:empty) { opacity: 1; }
 .game-overlay { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(2,8,15,.72); backdrop-filter: blur(9px); z-index: 8; }
 .resume-count { position: absolute; inset: 0; display: grid; place-items: center; z-index: 10; background: rgba(2,8,15,.45); color: var(--cyan); font: 900 150px/1 ui-monospace, monospace; text-shadow: 0 0 40px var(--cyan); }
@@ -95,7 +95,7 @@ canvas { display: block; width: 100%; height: 100%; }
 .result-grid div { padding: 20px; border: 1px solid var(--line); background: rgba(0,0,0,.14); display: grid; gap: 8px; }
 .result-grid strong { color: var(--cyan); font: 800 38px/1 ui-monospace,monospace; }
 .new-record { color: var(--amber); font-weight: 900; letter-spacing: .16em; }
-.game-help { color: var(--muted); font-size: 13px; }
+.game-help { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
 kbd { display: inline-block; min-width: 28px; margin: 0 3px 0 10px; padding: 3px 7px; border: 1px solid rgba(255,255,255,.25); border-bottom-width: 3px; border-radius: 4px; color: var(--text); background: #102338; text-align: center; }
 
 .sub-screen { width: min(1080px,100%); margin: 0 auto; padding: 60px 0; flex-direction: column; }
